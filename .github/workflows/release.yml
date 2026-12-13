@@ -96,22 +96,18 @@ jobs:
           name: release-binaries
           path: dist
 
-      - name: Package macOS .dmg Installers
+      - name: Package Universal macOS .dmg Installer (Apple Silicon + Intel)
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="1.0.0"; fi
           mkdir -p dmg-out
-
-          build_dmg() {
-            ARCH="$1"
-            BIN="dist/drive-darwin-${ARCH}"
-            STAGE="stage-${ARCH}"
-            APP="${STAGE}/TeleDrive.app"
-            rm -rf "${STAGE}"
-            mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
-            cp "${BIN}" "${APP}/Contents/MacOS/TeleDrive"
-            chmod +x "${APP}/Contents/MacOS/TeleDrive"
-            cat > "${APP}/Contents/Info.plist" <<EOF
+          STAGE="stage-universal"
+          APP="${STAGE}/TeleDrive.app"
+          rm -rf "${STAGE}"
+          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+          lipo -create dist/drive-darwin-arm64 dist/drive-darwin-amd64 -output "${APP}/Contents/MacOS/TeleDrive"
+          chmod +x "${APP}/Contents/MacOS/TeleDrive"
+          cat > "${APP}/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -135,12 +131,8 @@ jobs:
           </dict>
           </plist>
           EOF
-            ln -s /Applications "${STAGE}/Applications"
-            hdiutil create -volname "TeleDrive" -srcfolder "${STAGE}" -ov -format UDZO "dmg-out/teledrive-darwin-${ARCH}.dmg"
-          }
-
-          build_dmg arm64
-          build_dmg amd64
+          ln -s /Applications "${STAGE}/Applications"
+          hdiutil create -volname "TeleDrive" -srcfolder "${STAGE}" -ov -format UDZO "dmg-out/teledrive-macos.dmg"
 
       - name: Upload macOS DMG Artifact
         uses: actions/upload-artifact@v4

@@ -405,24 +405,9 @@ chmod +x ./drive-darwin-arm64
           <h2>Downloads</h2>
           <ul class="downloads-list">
             <li>
-              <span class="platform-name">macOS Apple Silicon (.dmg installer)</span>
-              <span class="platform-file">teledrive-darwin-arm64.dmg</span>
-              <a class="dl-action" id="dl-darwin-arm64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">macOS Intel (.dmg installer)</span>
-              <span class="platform-file">teledrive-darwin-amd64.dmg</span>
-              <a class="dl-action" id="dl-darwin-amd64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">macOS Apple Silicon (CLI binary)</span>
-              <span class="platform-file">drive-darwin-arm64</span>
-              <a class="dl-action" id="dl-darwin-arm64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">macOS Intel (CLI binary)</span>
-              <span class="platform-file">drive-darwin-amd64</span>
-              <a class="dl-action" id="dl-darwin-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <span class="platform-name">macOS (Apple Silicon &amp; Intel .dmg)</span>
+              <span class="platform-file">teledrive-macos.dmg</span>
+              <a class="dl-action" id="dl-macos-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
             <li>
               <span class="platform-name">Windows 11 (Setup installer)</span>
@@ -430,19 +415,9 @@ chmod +x ./drive-darwin-arm64
               <a class="dl-action" id="dl-windows-setup" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
             <li>
-              <span class="platform-name">Windows 11 (standalone CLI)</span>
-              <span class="platform-file">drive-windows-amd64.exe</span>
-              <a class="dl-action" id="dl-windows-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
-            </li>
-            <li>
               <span class="platform-name">Ubuntu / Debian (.deb installer)</span>
               <span class="platform-file">teledrive-linux-amd64.deb</span>
               <a class="dl-action" id="dl-linux-deb" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">Ubuntu / Linux (standalone binary)</span>
-              <span class="platform-file">drive-linux-amd64</span>
-              <a class="dl-action" id="dl-linux-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
           </ul>
         </section>
@@ -525,8 +500,8 @@ chmod +x ./drive-darwin-arm64
       });
 
       const ua = navigator.userAgent.toLowerCase();
-      let detectedKey = "teledrive-darwin-arm64.dmg";
-      let detectedLabel = "Download .dmg for macOS";
+      let detectedKey = "teledrive-macos.dmg";
+      let detectedLabel = "Download for macOS";
       if (ua.includes("win")) {
         selectOS("win");
         detectedKey = "teledrive-windows-amd64-setup.exe";
@@ -546,13 +521,8 @@ chmod +x ./drive-darwin-arm64
           if (!rel || !rel.tag_name) return;
           document.getElementById("release-version").textContent = rel.tag_name;
           const map = {
-            "teledrive-darwin-arm64.dmg": "dl-darwin-arm64-dmg",
-            "teledrive-darwin-amd64.dmg": "dl-darwin-amd64-dmg",
-            "drive-darwin-arm64": "dl-darwin-arm64",
-            "drive-darwin-amd64": "dl-darwin-amd64",
+            "teledrive-macos.dmg": "dl-macos-dmg",
             "teledrive-windows-amd64-setup.exe": "dl-windows-setup",
-            "drive-windows-amd64.exe": "dl-windows-amd64",
-            "drive-linux-amd64": "dl-linux-amd64",
             "teledrive-linux-amd64.deb": "dl-linux-deb",
             "SHA256SUMS.txt": "checksums-link",
           };
