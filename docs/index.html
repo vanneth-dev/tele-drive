@@ -395,9 +395,9 @@
               </div>
               <button class="copy-btn" id="copy-cmd" type="button">Copy command</button>
             </div>
-            <pre id="cmd-output">xattr -d com.apple.quarantine ./drive-darwin-arm64 2&gt;/dev/null || true
-chmod +x ./drive-darwin-arm64
-./drive-darwin-arm64 serve --port 8765 --s3-port 9000</pre>
+            <pre id="cmd-output">xattr -d com.apple.quarantine ./drive-macOS-Apple-Silicon 2&gt;/dev/null || true
+chmod +x ./drive-macOS-Apple-Silicon
+./drive-macOS-Apple-Silicon serve --port 8765 --s3-port 9000</pre>
           </div>
         </section>
 
@@ -405,19 +405,44 @@ chmod +x ./drive-darwin-arm64
           <h2>Downloads</h2>
           <ul class="downloads-list">
             <li>
-              <span class="platform-name">macOS (Apple Silicon &amp; Intel .dmg)</span>
-              <span class="platform-file">teledrive-macos.dmg</span>
-              <a class="dl-action" id="dl-macos-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <span class="platform-name">macOS Apple Silicon — M1/M2/M3/M4 (.dmg)</span>
+              <span class="platform-file">TeleDrive-macOS-Apple-Silicon.dmg</span>
+              <a class="dl-action" id="dl-darwin-arm64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">macOS Intel (.dmg)</span>
+              <span class="platform-file">TeleDrive-macOS-Intel.dmg</span>
+              <a class="dl-action" id="dl-darwin-amd64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
             <li>
               <span class="platform-name">Windows 11 (Setup installer)</span>
-              <span class="platform-file">teledrive-windows-amd64-setup.exe</span>
+              <span class="platform-file">TeleDrive-Windows-Setup.exe</span>
               <a class="dl-action" id="dl-windows-setup" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
             <li>
               <span class="platform-name">Ubuntu / Debian (.deb installer)</span>
-              <span class="platform-file">teledrive-linux-amd64.deb</span>
+              <span class="platform-file">TeleDrive-Ubuntu-Debian.deb</span>
               <a class="dl-action" id="dl-linux-deb" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">macOS Apple Silicon (CLI binary)</span>
+              <span class="platform-file">drive-macOS-Apple-Silicon</span>
+              <a class="dl-action" id="dl-darwin-arm64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">macOS Intel (CLI binary)</span>
+              <span class="platform-file">drive-macOS-Intel</span>
+              <a class="dl-action" id="dl-darwin-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">Windows 11 (CLI binary)</span>
+              <span class="platform-file">drive-Windows-x64.exe</span>
+              <a class="dl-action" id="dl-windows-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">Linux x64 (CLI binary)</span>
+              <span class="platform-file">drive-Linux-x64</span>
+              <a class="dl-action" id="dl-linux-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
           </ul>
         </section>
@@ -469,9 +494,9 @@ chmod +x ./drive-darwin-arm64
 
     <script>
       const commands = {
-        mac: "xattr -d com.apple.quarantine ./drive-darwin-arm64 2>/dev/null || true\nchmod +x ./drive-darwin-arm64\n./drive-darwin-arm64 serve --port 8765 --s3-port 9000",
-        win: ".\\drive-windows-amd64.exe serve --port 8765 --s3-port 9000",
-        linux: "sudo apt install ./teledrive-linux-amd64.deb\ndrive serve --port 8765 --s3-port 9000",
+        mac: "xattr -d com.apple.quarantine ./drive-macOS-Apple-Silicon 2>/dev/null || true\nchmod +x ./drive-macOS-Apple-Silicon\n./drive-macOS-Apple-Silicon serve --port 8765 --s3-port 9000",
+        win: ".\\drive-Windows-x64.exe serve --port 8765 --s3-port 9000",
+        linux: "sudo apt install ./TeleDrive-Ubuntu-Debian.deb\ndrive serve --port 8765 --s3-port 9000",
       };
 
       const cmdOutput = document.getElementById("cmd-output");
@@ -500,15 +525,15 @@ chmod +x ./drive-darwin-arm64
       });
 
       const ua = navigator.userAgent.toLowerCase();
-      let detectedKey = "teledrive-macos.dmg";
-      let detectedLabel = "Download for macOS";
+      let detectedKey = "TeleDrive-macOS-Apple-Silicon.dmg";
+      let detectedLabel = "Download for macOS (Apple Silicon)";
       if (ua.includes("win")) {
         selectOS("win");
-        detectedKey = "teledrive-windows-amd64-setup.exe";
+        detectedKey = "TeleDrive-Windows-Setup.exe";
         detectedLabel = "Download installer for Windows";
       } else if (ua.includes("linux")) {
         selectOS("linux");
-        detectedKey = "teledrive-linux-amd64.deb";
+        detectedKey = "TeleDrive-Ubuntu-Debian.deb";
         detectedLabel = "Download .deb for Linux";
       } else {
         selectOS("mac");
@@ -521,9 +546,14 @@ chmod +x ./drive-darwin-arm64
           if (!rel || !rel.tag_name) return;
           document.getElementById("release-version").textContent = rel.tag_name;
           const map = {
-            "teledrive-macos.dmg": "dl-macos-dmg",
-            "teledrive-windows-amd64-setup.exe": "dl-windows-setup",
-            "teledrive-linux-amd64.deb": "dl-linux-deb",
+            "TeleDrive-macOS-Apple-Silicon.dmg": "dl-darwin-arm64-dmg",
+            "TeleDrive-macOS-Intel.dmg": "dl-darwin-amd64-dmg",
+            "drive-macOS-Apple-Silicon": "dl-darwin-arm64",
+            "drive-macOS-Intel": "dl-darwin-amd64",
+            "TeleDrive-Windows-Setup.exe": "dl-windows-setup",
+            "drive-Windows-x64.exe": "dl-windows-amd64",
+            "TeleDrive-Ubuntu-Debian.deb": "dl-linux-deb",
+            "drive-Linux-x64": "dl-linux-amd64",
             "SHA256SUMS.txt": "checksums-link",
           };
           for (const asset of rel.assets || []) {
