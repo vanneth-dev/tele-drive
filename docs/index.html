@@ -395,7 +395,8 @@
               </div>
               <button class="copy-btn" id="copy-cmd" type="button">Copy command</button>
             </div>
-            <pre id="cmd-output">chmod +x ./drive-darwin-arm64
+            <pre id="cmd-output">xattr -d com.apple.quarantine ./drive-darwin-arm64 2&gt;/dev/null || true
+chmod +x ./drive-darwin-arm64
 ./drive-darwin-arm64 serve --port 8765 --s3-port 9000</pre>
           </div>
         </section>
@@ -473,7 +474,7 @@
 
     <script>
       const commands = {
-        mac: "chmod +x ./drive-darwin-arm64\n./drive-darwin-arm64 serve --port 8765 --s3-port 9000",
+        mac: "xattr -d com.apple.quarantine ./drive-darwin-arm64 2>/dev/null || true\nchmod +x ./drive-darwin-arm64\n./drive-darwin-arm64 serve --port 8765 --s3-port 9000",
         win: ".\\drive-windows-amd64.exe serve --port 8765 --s3-port 9000",
         linux: "chmod +x ./drive-linux-amd64\n./drive-linux-amd64 serve --port 8765 --s3-port 9000",
       };

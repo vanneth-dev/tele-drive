@@ -12,9 +12,14 @@ Download the binary for your OS from the **Releases** page:
 - **Ubuntu / Linux**: `drive-linux-amd64`
 
 ```bash
-# macOS / Linux
+# macOS (clears Gatekeeper quarantine on downloaded unsigned binary)
+xattr -d com.apple.quarantine ./drive-darwin-arm64 2>/dev/null || true
 chmod +x ./drive-darwin-arm64
 ./drive-darwin-arm64 serve --port 8765 --s3-port 9000
+
+# Linux
+chmod +x ./drive-linux-amd64
+./drive-linux-amd64 serve --port 8765 --s3-port 9000
 ```
 
 ```powershell
