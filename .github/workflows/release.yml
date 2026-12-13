@@ -148,8 +148,64 @@ jobs:
           name: release-macos-dmg
           path: dmg-out/*.dmg
 
+  build-windows-installer:
+    needs: build-binaries
+    runs-on: windows-latest
+
+    steps:
+      - name: Download Binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: release-binaries
+          path: dist
+
+      - name: Build Windows Setup Installer (.exe)
+        shell: pwsh
+        run: |
+          $version = "$env:GITHUB_REF_NAME" -replace '^v', ''
+          if ([string]::IsNullOrWhiteSpace($version) -or $version -eq 'main') { $version = '1.0.0' }
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+            $env:PATH += ";C:\Program Files (x86)\Inno Setup 6"
+          }
+          New-Item -ItemType Directory -Force win-out | Out-Null
+          @"
+          [Setup]
+          AppId={{B2E7F4A1-8C4E-4F31-9B12-7E5A9C1D0E44}
+          AppName=TeleDrive
+          AppVersion=$version
+          DefaultDirName={localappdata}\Programs\TeleDrive
+          DefaultGroupName=TeleDrive
+          PrivilegesRequired=lowest
+          OutputDir=win-out
+          OutputBaseFilename=teledrive-windows-amd64-setup
+          Compression=lzma2
+          SolidCompression=yes
+          WizardStyle=modern
+
+          [Tasks]
+          Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
+
+          [Files]
+          Source: "dist\drive-windows-amd64.exe"; DestDir: "{app}"; DestName: "drive.exe"; Flags: ignoreversion
+
+          [Icons]
+          Name: "{autoprograms}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve --port 8765 --s3-port 9000"
+          Name: "{autodesktop}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve --port 8765 --s3-port 9000"; Tasks: desktopicon
+
+          [Run]
+          Filename: "{app}\drive.exe"; Parameters: "serve --port 8765 --s3-port 9000"; Description: "Launch TeleDrive"; Flags: nowait postinstall skipifsilent
+          "@ | Set-Content -Encoding UTF8 teledrive.iss
+          iscc teledrive.iss
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-installer
+          path: win-out/*.exe
+
   publish:
-    needs: [build-binaries, build-macos-dmg]
+    needs: [build-binaries, build-macos-dmg, build-windows-installer]
     runs-on: ubuntu-latest
 
     steps:
@@ -163,6 +219,7 @@ jobs:
           mkdir -p release
           cp artifacts/release-binaries/* release/
           cp artifacts/release-macos-dmg/* release/
+          cp artifacts/release-windows-installer/* release/
           (cd release && sha256sum * > SHA256SUMS.txt)
 
       - name: Publish GitHub Release
