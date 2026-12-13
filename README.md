@@ -9,7 +9,8 @@ Download the binary for your OS from the **Releases** page:
 - **macOS (Apple Silicon)**: `drive-darwin-arm64`
 - **macOS (Intel)**: `drive-darwin-amd64`
 - **Windows 11**: `drive-windows-amd64.exe`
-- **Ubuntu / Linux**: `drive-linux-amd64`
+- **Ubuntu / Debian (installer)**: `teledrive-linux-amd64.deb` (double-click or `sudo apt install ./teledrive-linux-amd64.deb`, installs `/usr/bin/drive` + desktop app entry)
+- **Ubuntu / Linux (standalone)**: `drive-linux-amd64`
 
 ```bash
 # macOS (clears Gatekeeper quarantine on downloaded unsigned binary)

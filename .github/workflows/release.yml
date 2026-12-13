@@ -48,7 +48,37 @@ jobs:
           CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/drive-darwin-amd64 ./cmd/drive
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/drive-windows-amd64.exe ./cmd/drive
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/drive-linux-amd64 ./cmd/drive
-          (cd dist && sha256sum drive-* > SHA256SUMS.txt)
+
+      - name: Build Debian Package (.deb)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="1.0.0"; fi
+          PKG_DIR="build/teledrive_${VERSION}_amd64"
+          mkdir -p "${PKG_DIR}/DEBIAN" "${PKG_DIR}/usr/bin" "${PKG_DIR}/usr/share/applications"
+          cp dist/drive-linux-amd64 "${PKG_DIR}/usr/bin/drive"
+          chmod 0755 "${PKG_DIR}/usr/bin/drive"
+          cat > "${PKG_DIR}/DEBIAN/control" <<EOF
+          Package: teledrive
+          Version: ${VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: TeleDrive <https://github.com/vanneth-dev/tele-drive>
+          Description: Local Telegram Drive and S3-compatible storage gateway
+           Single-binary local cloud drive backed by a private Telegram channel
+           with streaming age encryption, automatic folder backups, and an S3 gateway.
+          EOF
+          cat > "${PKG_DIR}/usr/share/applications/teledrive.desktop" <<EOF
+          [Desktop Entry]
+          Name=TeleDrive
+          Comment=Local Telegram Drive and S3 Gateway
+          Exec=/usr/bin/drive serve --port 8765 --s3-port 9000
+          Terminal=true
+          Type=Application
+          Categories=Utility;Network;
+          EOF
+          dpkg-deb --build --root-owner-group "${PKG_DIR}" "dist/teledrive-linux-amd64.deb"
+          (cd dist && sha256sum drive-* teledrive-linux-amd64.deb > SHA256SUMS.txt)
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -59,4 +89,5 @@ jobs:
             dist/drive-darwin-amd64
             dist/drive-windows-amd64.exe
             dist/drive-linux-amd64
+            dist/teledrive-linux-amd64.deb
             dist/SHA256SUMS.txt

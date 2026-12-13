@@ -420,7 +420,12 @@ chmod +x ./drive-darwin-arm64
               <a class="dl-action" id="dl-windows-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
             <li>
-              <span class="platform-name">Ubuntu / Linux (x86_64)</span>
+              <span class="platform-name">Ubuntu / Debian (.deb installer)</span>
+              <span class="platform-file">teledrive-linux-amd64.deb</span>
+              <a class="dl-action" id="dl-linux-deb" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">Ubuntu / Linux (standalone binary)</span>
               <span class="platform-file">drive-linux-amd64</span>
               <a class="dl-action" id="dl-linux-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
@@ -476,7 +481,7 @@ chmod +x ./drive-darwin-arm64
       const commands = {
         mac: "xattr -d com.apple.quarantine ./drive-darwin-arm64 2>/dev/null || true\nchmod +x ./drive-darwin-arm64\n./drive-darwin-arm64 serve --port 8765 --s3-port 9000",
         win: ".\\drive-windows-amd64.exe serve --port 8765 --s3-port 9000",
-        linux: "chmod +x ./drive-linux-amd64\n./drive-linux-amd64 serve --port 8765 --s3-port 9000",
+        linux: "sudo apt install ./teledrive-linux-amd64.deb\ndrive serve --port 8765 --s3-port 9000",
       };
 
       const cmdOutput = document.getElementById("cmd-output");
@@ -513,8 +518,8 @@ chmod +x ./drive-darwin-arm64
         detectedLabel = "Download for Windows";
       } else if (ua.includes("linux")) {
         selectOS("linux");
-        detectedKey = "drive-linux-amd64";
-        detectedLabel = "Download for Linux";
+        detectedKey = "teledrive-linux-amd64.deb";
+        detectedLabel = "Download .deb for Linux";
       } else {
         selectOS("mac");
       }
@@ -530,6 +535,7 @@ chmod +x ./drive-darwin-arm64
             "drive-darwin-amd64": "dl-darwin-amd64",
             "drive-windows-amd64.exe": "dl-windows-amd64",
             "drive-linux-amd64": "dl-linux-amd64",
+            "teledrive-linux-amd64.deb": "dl-linux-deb",
             "SHA256SUMS.txt": "checksums-link",
           };
           for (const asset of rel.assets || []) {
