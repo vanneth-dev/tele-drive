@@ -1,0 +1,162 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"io"
+	"io/fs"
+	"net/http"
+	"path/filepath"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"localdrive/internal/crypto"
+	"localdrive/internal/database"
+	"localdrive/internal/middleware"
+	"localdrive/internal/modules/auth"
+	"localdrive/internal/modules/backup"
+	"localdrive/internal/modules/drive"
+	"localdrive/internal/modules/files"
+	"localdrive/internal/modules/s3"
+	"localdrive/internal/modules/transfers"
+	"localdrive/internal/platform"
+	"localdrive/internal/telegram"
+)
+
+type Options struct {
+	DataDir  string
+	Port     int
+	S3Port   int
+	Keyring  platform.Keyring
+	Telegram telegram.Adapter
+	WebFS    fs.FS
+}
+
+type App struct {
+	DB          *sql.DB
+	CryptoSvc   *crypto.Service
+	Telegram    telegram.Adapter
+	AuthRepo    *auth.Repository
+	AuthSvc     *auth.Service
+	DriveSvc    *drive.Service
+	FilesSvc    *files.Service
+	TransferSvc *transfers.Service
+	BackupSvc   *backup.Service
+	S3Svc       *s3.Service
+	Router      *gin.Engine
+}
+
+func New(opts Options) (*App, error) {
+	gin.SetMode(gin.ReleaseMode)
+
+	db, err := database.Open(filepath.Join(opts.DataDir, "teledrive.sqlite"))
+	if err != nil {
+		return nil, err
+	}
+
+	kr := opts.Keyring
+	if kr == nil {
+		kr = platform.OSKeyring{}
+	}
+	cryptoSvc := crypto.NewService(kr)
+
+	tg := opts.Telegram
+	if tg == nil {
+		tg = telegram.NewGotdClient(opts.DataDir, cryptoSvc)
+	}
+
+	tempDir := filepath.Join(opts.DataDir, "tmp")
+
+	authRepo := auth.NewRepository()
+	driveRepo := drive.NewRepository(db)
+	filesRepo := files.NewRepository(db)
+	transfersRepo := transfers.NewRepository()
+	backupRepo := backup.NewRepository(db)
+	s3Repo := s3.NewRepository(db)
+
+	driveSvc := drive.NewService(driveRepo, tg, cryptoSvc)
+	_ = driveSvc.RegisterAllowedChannels()
+
+	transferSvc := transfers.NewService(transfersRepo)
+	filesSvc := files.NewService(filesRepo, driveSvc, tg, cryptoSvc, transferSvc, tempDir)
+	authSvc := auth.NewService(authRepo, tg, driveSvc)
+	backupSvc := backup.NewService(backupRepo, filesSvc)
+	s3Svc := s3.NewService(s3Repo, driveSvc, filesSvc, kr, tempDir, opts.S3Port)
+
+	router := gin.New()
+	router.Use(gin.Recovery())
+	router.Use(middleware.LoopbackSecurity(opts.Port, authRepo))
+
+	api := router.Group("/api")
+	authCtrl := auth.NewController(authSvc)
+	auth.RegisterPublicRoutes(api, authCtrl)
+
+	protected := api.Group("")
+	protected.Use(middleware.RequireLocalAuth(authRepo))
+	auth.RegisterProtectedRoutes(protected, authCtrl)
+	drive.RegisterRoutes(protected, drive.NewController(driveSvc))
+	files.RegisterRoutes(protected, files.NewController(filesSvc))
+	transfers.RegisterRoutes(protected, transfers.NewController(transferSvc))
+	backup.RegisterRoutes(protected, backup.NewController(backupSvc))
+	s3.RegisterAdminRoutes(protected, s3.NewController(s3Svc))
+
+	if opts.WebFS != nil {
+		mountSPA(router, opts.WebFS)
+	}
+
+	return &App{
+		DB:          db,
+		CryptoSvc:   cryptoSvc,
+		Telegram:    tg,
+		AuthRepo:    authRepo,
+		AuthSvc:     authSvc,
+		DriveSvc:    driveSvc,
+		FilesSvc:    filesSvc,
+		TransferSvc: transferSvc,
+		BackupSvc:   backupSvc,
+		S3Svc:       s3Svc,
+		Router:      router,
+	}, nil
+}
+
+func (a *App) Close(ctx context.Context) error {
+	a.BackupSvc.Stop()
+	_ = a.S3Svc.StopGateway(ctx)
+	_ = a.Telegram.Close()
+	return a.DB.Close()
+}
+
+func mountSPA(router *gin.Engine, dist fs.FS) {
+	fileServer := http.FileServer(http.FS(dist))
+	router.NoRoute(func(ctx *gin.Context) {
+		reqPath := ctx.Request.URL.Path
+		if strings.HasPrefix(reqPath, "/api/") {
+			ctx.JSON(http.StatusNotFound, gin.H{"error": "endpoint not found"})
+			return
+		}
+		clean := strings.TrimPrefix(reqPath, "/")
+		if clean != "" {
+			if f, err := dist.Open(clean); err == nil {
+				info, statErr := f.Stat()
+				f.Close()
+				if statErr == nil && !info.IsDir() {
+					fileServer.ServeHTTP(ctx.Writer, ctx.Request)
+					return
+				}
+			}
+		}
+		indexFile, err := dist.Open("index.html")
+		if err != nil {
+			ctx.Status(http.StatusNotFound)
+			return
+		}
+		defer indexFile.Close()
+		b, err := io.ReadAll(indexFile)
+		if err != nil {
+			ctx.Status(http.StatusInternalServerError)
+			return
+		}
+		ctx.Data(http.StatusOK, "text/html; charset=utf-8", b)
+	})
+}

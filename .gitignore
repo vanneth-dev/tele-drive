@@ -1,0 +1,8 @@
+web/node_modules/
+web/dist/
+dist/
+release/
+*.sqlite*
+*.enc
+*.bin
+.DS_Store
