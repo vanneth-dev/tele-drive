@@ -6,8 +6,8 @@ Cross-platform local Telegram Drive & S3-compatible storage gateway built with G
 
 ### Option 1: Download Prebuilt Binary (No Go/Node Required)
 Download the binary for your OS from the **Releases** page:
-- **macOS (Apple Silicon)**: `drive-darwin-arm64`
-- **macOS (Intel)**: `drive-darwin-amd64`
+- **macOS (Apple Silicon)**: `teledrive-darwin-arm64.dmg` (drag `TeleDrive.app` to Applications) or `drive-darwin-arm64` (CLI)
+- **macOS (Intel)**: `teledrive-darwin-amd64.dmg` or `drive-darwin-amd64` (CLI)
 - **Windows 11**: `drive-windows-amd64.exe`
 - **Ubuntu / Debian (installer)**: `teledrive-linux-amd64.deb` (double-click or `sudo apt install ./teledrive-linux-amd64.deb`, installs `/usr/bin/drive` + desktop app entry)
 - **Ubuntu / Linux (standalone)**: `drive-linux-amd64`

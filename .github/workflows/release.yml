@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build-binaries:
     runs-on: ubuntu-latest
 
     steps:
@@ -78,16 +78,95 @@ jobs:
           Categories=Utility;Network;
           EOF
           dpkg-deb --build --root-owner-group "${PKG_DIR}" "dist/teledrive-linux-amd64.deb"
-          (cd dist && sha256sum drive-* teledrive-linux-amd64.deb > SHA256SUMS.txt)
+
+      - name: Upload Binaries & Deb Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-binaries
+          path: dist/*
+
+  build-macos-dmg:
+    needs: build-binaries
+    runs-on: macos-latest
+
+    steps:
+      - name: Download Binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: release-binaries
+          path: dist
+
+      - name: Package macOS .dmg Installers
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="1.0.0"; fi
+          mkdir -p dmg-out
+
+          build_dmg() {
+            ARCH="$1"
+            BIN="dist/drive-darwin-${ARCH}"
+            STAGE="stage-${ARCH}"
+            APP="${STAGE}/TeleDrive.app"
+            rm -rf "${STAGE}"
+            mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+            cp "${BIN}" "${APP}/Contents/MacOS/TeleDrive"
+            chmod +x "${APP}/Contents/MacOS/TeleDrive"
+            cat > "${APP}/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>TeleDrive</string>
+            <key>CFBundleDisplayName</key>
+            <string>TeleDrive</string>
+            <key>CFBundleIdentifier</key>
+            <string>dev.vanneth.teledrive</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundleExecutable</key>
+            <string>TeleDrive</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>12.0</string>
+          </dict>
+          </plist>
+          EOF
+            ln -s /Applications "${STAGE}/Applications"
+            hdiutil create -volname "TeleDrive" -srcfolder "${STAGE}" -ov -format UDZO "dmg-out/teledrive-darwin-${ARCH}.dmg"
+          }
+
+          build_dmg arm64
+          build_dmg amd64
+
+      - name: Upload macOS DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-dmg
+          path: dmg-out/*.dmg
+
+  publish:
+    needs: [build-binaries, build-macos-dmg]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Assemble Release Files & Checksums
+        run: |
+          mkdir -p release
+          cp artifacts/release-binaries/* release/
+          cp artifacts/release-macos-dmg/* release/
+          (cd release && sha256sum * > SHA256SUMS.txt)
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: |
-            dist/drive-darwin-arm64
-            dist/drive-darwin-amd64
-            dist/drive-windows-amd64.exe
-            dist/drive-linux-amd64
-            dist/teledrive-linux-amd64.deb
-            dist/SHA256SUMS.txt
+          files: release/*

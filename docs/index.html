@@ -405,12 +405,22 @@ chmod +x ./drive-darwin-arm64
           <h2>Downloads</h2>
           <ul class="downloads-list">
             <li>
-              <span class="platform-name">macOS (Apple Silicon)</span>
+              <span class="platform-name">macOS Apple Silicon (.dmg installer)</span>
+              <span class="platform-file">teledrive-darwin-arm64.dmg</span>
+              <a class="dl-action" id="dl-darwin-arm64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">macOS Intel (.dmg installer)</span>
+              <span class="platform-file">teledrive-darwin-amd64.dmg</span>
+              <a class="dl-action" id="dl-darwin-amd64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">macOS Apple Silicon (CLI binary)</span>
               <span class="platform-file">drive-darwin-arm64</span>
               <a class="dl-action" id="dl-darwin-arm64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
             <li>
-              <span class="platform-name">macOS (Intel)</span>
+              <span class="platform-name">macOS Intel (CLI binary)</span>
               <span class="platform-file">drive-darwin-amd64</span>
               <a class="dl-action" id="dl-darwin-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
             </li>
@@ -510,8 +520,8 @@ chmod +x ./drive-darwin-arm64
       });
 
       const ua = navigator.userAgent.toLowerCase();
-      let detectedKey = "drive-darwin-arm64";
-      let detectedLabel = "Download for macOS";
+      let detectedKey = "teledrive-darwin-arm64.dmg";
+      let detectedLabel = "Download .dmg for macOS";
       if (ua.includes("win")) {
         selectOS("win");
         detectedKey = "drive-windows-amd64.exe";
@@ -531,6 +541,8 @@ chmod +x ./drive-darwin-arm64
           if (!rel || !rel.tag_name) return;
           document.getElementById("release-version").textContent = rel.tag_name;
           const map = {
+            "teledrive-darwin-arm64.dmg": "dl-darwin-arm64-dmg",
+            "teledrive-darwin-amd64.dmg": "dl-darwin-amd64-dmg",
             "drive-darwin-arm64": "dl-darwin-arm64",
             "drive-darwin-amd64": "dl-darwin-amd64",
             "drive-windows-amd64.exe": "dl-windows-amd64",
