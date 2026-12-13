@@ -38,7 +38,9 @@ jobs:
           npx tsc --noEmit
           npm run build
 
-      - name: Run Go Tests
+      - name: Run Go Tests (SQLite)
+        env:
+          DB_TYPE: sqlite
         run: go test -v -race ./...
 
       - name: Build Native Binary (CGO_ENABLED=0)

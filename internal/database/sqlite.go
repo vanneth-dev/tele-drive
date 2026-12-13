@@ -1,44 +1,220 @@
 package database
 
 import (
+	"bufio"
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
 )
 
-func Open(dbPath string) (*sql.DB, error) {
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-		return nil, err
-	}
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)", dbPath)
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	if err := db.Ping(); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err := migrate(db); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
+type Dialect string
+
+const (
+	DialectSQLite   Dialect = "sqlite"
+	DialectPostgres Dialect = "postgres"
+)
+
+type Config struct {
+	Type        Dialect
+	DatabaseURL string
+	SQLitePath  string
 }
 
-func migrate(db *sql.DB) error {
+type DB struct {
+	*sql.DB
+	Dialect Dialect
+}
+
+func LoadDotEnv(paths ...string) {
+	if len(paths) == 0 {
+		paths = []string{".env"}
+	}
+	for _, p := range paths {
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			line = strings.TrimPrefix(line, "export ")
+			k, v, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			key := strings.TrimSpace(k)
+			val := strings.TrimSpace(v)
+			if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+				val = val[1 : len(val)-1]
+			}
+			if key != "" && os.Getenv(key) == "" {
+				_ = os.Setenv(key, val)
+			}
+		}
+		f.Close()
+	}
+}
+
+func ConfigFromEnv(defaultSQLitePath string) Config {
+	rawType := strings.ToLower(strings.TrimSpace(os.Getenv("DB_TYPE")))
+	dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+
+	dialect := DialectSQLite
+	switch rawType {
+	case "postgres", "postgresql", "pgsql", "pg":
+		dialect = DialectPostgres
+	case "", "sqlite", "sqlite3":
+		if strings.HasPrefix(dbURL, "postgres://") || strings.HasPrefix(dbURL, "postgresql://") {
+			dialect = DialectPostgres
+		} else {
+			dialect = DialectSQLite
+		}
+	}
+
+	if dialect == DialectPostgres && dbURL == "" {
+		host := envOr("DB_HOST", "127.0.0.1")
+		port := envOr("DB_PORT", "5432")
+		user := envOr("DB_USER", "postgres")
+		pass := os.Getenv("DB_PASSWORD")
+		name := envOr("DB_NAME", "teledrive")
+		ssl := envOr("DB_SSLMODE", "disable")
+		u := &url.URL{
+			Scheme:   "postgres",
+			User:     url.UserPassword(user, pass),
+			Host:     fmt.Sprintf("%s:%s", host, port),
+			Path:     "/" + name,
+			RawQuery: "sslmode=" + url.QueryEscape(ssl),
+		}
+		dbURL = u.String()
+	}
+
+	sqlitePath := defaultSQLitePath
+	if dialect == DialectSQLite && dbURL != "" {
+		sqlitePath = dbURL
+	}
+
+	return Config{
+		Type:        dialect,
+		DatabaseURL: dbURL,
+		SQLitePath:  sqlitePath,
+	}
+}
+
+func Open(dbPath string) (*DB, error) {
+	return OpenWithConfig(Config{Type: DialectSQLite, SQLitePath: dbPath})
+}
+
+func OpenWithConfig(cfg Config) (*DB, error) {
+	switch cfg.Type {
+	case DialectPostgres:
+		if cfg.DatabaseURL == "" {
+			return nil, fmt.Errorf("DATABASE_URL is required when DB_TYPE=pgsql")
+		}
+		raw, err := sql.Open("pgx", cfg.DatabaseURL)
+		if err != nil {
+			return nil, err
+		}
+		raw.SetMaxOpenConns(10)
+		if err := raw.Ping(); err != nil {
+			raw.Close()
+			return nil, fmt.Errorf("postgres connection failed: %w", err)
+		}
+		db := &DB{DB: raw, Dialect: DialectPostgres}
+		if err := migrate(db); err != nil {
+			raw.Close()
+			return nil, err
+		}
+		return db, nil
+
+	default:
+		if err := os.MkdirAll(filepath.Dir(cfg.SQLitePath), 0o700); err != nil {
+			return nil, err
+		}
+		dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)", cfg.SQLitePath)
+		raw, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			return nil, err
+		}
+		raw.SetMaxOpenConns(1)
+		if err := raw.Ping(); err != nil {
+			raw.Close()
+			return nil, err
+		}
+		db := &DB{DB: raw, Dialect: DialectSQLite}
+		if err := migrate(db); err != nil {
+			raw.Close()
+			return nil, err
+		}
+		return db, nil
+	}
+}
+
+func (db *DB) Rebind(query string) string {
+	if db.Dialect != DialectPostgres {
+		return query
+	}
+	return RebindPostgres(query)
+}
+
+func RebindPostgres(query string) string {
+	var b strings.Builder
+	b.Grow(len(query) + 16)
+	argIdx := 1
+	inSingle := false
+	for i := 0; i < len(query); i++ {
+		ch := query[i]
+		if ch == '\'' {
+			inSingle = !inSingle
+			b.WriteByte(ch)
+			continue
+		}
+		if ch == '?' && !inSingle {
+			fmt.Fprintf(&b, "$%d", argIdx)
+			argIdx++
+			continue
+		}
+		b.WriteByte(ch)
+	}
+	return b.String()
+}
+
+func (db *DB) Exec(query string, args ...any) (sql.Result, error) {
+	return db.DB.Exec(db.Rebind(query), args...)
+}
+
+func (db *DB) Query(query string, args ...any) (*sql.Rows, error) {
+	return db.DB.Query(db.Rebind(query), args...)
+}
+
+func (db *DB) QueryRow(query string, args ...any) *sql.Row {
+	return db.DB.QueryRow(db.Rebind(query), args...)
+}
+
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func migrate(db *DB) error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS drives (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL UNIQUE,
 			channel_id TEXT NOT NULL UNIQUE,
 			encrypted INTEGER NOT NULL DEFAULT 0,
-			max_file_size INTEGER NOT NULL DEFAULT 2000000000,
-			chunk_size INTEGER NOT NULL DEFAULT 536870912,
+			max_file_size BIGINT NOT NULL DEFAULT 2000000000,
+			chunk_size BIGINT NOT NULL DEFAULT 536870912,
 			created_at TEXT NOT NULL
 		);`,
 		`CREATE TABLE IF NOT EXISTS files (
@@ -48,7 +224,7 @@ func migrate(db *sql.DB) error {
 			name TEXT NOT NULL,
 			full_path TEXT NOT NULL,
 			is_folder INTEGER NOT NULL DEFAULT 0,
-			size INTEGER NOT NULL DEFAULT 0,
+			size BIGINT NOT NULL DEFAULT 0,
 			hash TEXT NOT NULL DEFAULT '',
 			mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
 			current_version_id TEXT NOT NULL DEFAULT '',
@@ -65,7 +241,7 @@ func migrate(db *sql.DB) error {
 			file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
 			drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
 			version_num INTEGER NOT NULL,
-			size INTEGER NOT NULL,
+			size BIGINT NOT NULL,
 			hash TEXT NOT NULL,
 			encrypted INTEGER NOT NULL DEFAULT 0,
 			chunks_json TEXT NOT NULL,
@@ -78,7 +254,7 @@ func migrate(db *sql.DB) error {
 			hash TEXT NOT NULL,
 			encrypted INTEGER NOT NULL DEFAULT 0,
 			object_key TEXT NOT NULL,
-			size INTEGER NOT NULL,
+			size BIGINT NOT NULL,
 			message_id INTEGER NOT NULL DEFAULT 0,
 			created_at TEXT NOT NULL,
 			PRIMARY KEY (drive_id, hash, encrypted)
@@ -110,7 +286,7 @@ func migrate(db *sql.DB) error {
 			upload_id TEXT NOT NULL REFERENCES s3_multipart_uploads(upload_id) ON DELETE CASCADE,
 			part_number INTEGER NOT NULL,
 			etag TEXT NOT NULL,
-			size INTEGER NOT NULL,
+			size BIGINT NOT NULL,
 			temp_path TEXT NOT NULL,
 			created_at TEXT NOT NULL,
 			PRIMARY KEY (upload_id, part_number)

@@ -5,15 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"localdrive/internal/database"
 )
 
 var ErrFolderNotFound = errors.New("approved backup folder not found")
 
 type Repository struct {
-	db *sql.DB
+	db *database.DB
 }
 
-func NewRepository(db *sql.DB) *Repository {
+func NewRepository(db *database.DB) *Repository {
 	return &Repository{db: db}
 }
 

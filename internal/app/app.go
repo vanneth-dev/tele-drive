@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"io"
 	"io/fs"
 	"net/http"
@@ -26,6 +25,7 @@ import (
 
 type Options struct {
 	DataDir  string
+	DBConfig *database.Config
 	Port     int
 	S3Port   int
 	Keyring  platform.Keyring
@@ -34,7 +34,7 @@ type Options struct {
 }
 
 type App struct {
-	DB          *sql.DB
+	DB          *database.DB
 	CryptoSvc   *crypto.Service
 	Telegram    telegram.Adapter
 	AuthRepo    *auth.Repository
@@ -50,7 +50,16 @@ type App struct {
 func New(opts Options) (*App, error) {
 	gin.SetMode(gin.ReleaseMode)
 
-	db, err := database.Open(filepath.Join(opts.DataDir, "teledrive.sqlite"))
+	var dbCfg database.Config
+	if opts.DBConfig != nil {
+		dbCfg = *opts.DBConfig
+	} else {
+		dbCfg = database.Config{
+			Type:       database.DialectSQLite,
+			SQLitePath: filepath.Join(opts.DataDir, "teledrive.sqlite"),
+		}
+	}
+	db, err := database.OpenWithConfig(dbCfg)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"localdrive/internal/database"
 )
 
 var (
@@ -16,10 +18,10 @@ var (
 )
 
 type Repository struct {
-	db *sql.DB
+	db *database.DB
 }
 
-func NewRepository(db *sql.DB) *Repository {
+func NewRepository(db *database.DB) *Repository {
 	return &Repository{db: db}
 }
 
@@ -159,8 +161,9 @@ func (r *Repository) InsertVersion(v FileVersion) error {
 		enc = 1
 	}
 	_, err = r.db.Exec(
-		`INSERT OR IGNORE INTO file_versions (id, file_id, drive_id, version_num, size, hash, encrypted, chunks_json, remote_manifest_key, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO file_versions (id, file_id, drive_id, version_num, size, hash, encrypted, chunks_json, remote_manifest_key, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(remote_manifest_key) DO NOTHING`,
 		v.ID, v.FileID, v.DriveID, v.VersionNum, v.Size, v.Hash, enc, string(chunksJSON), v.RemoteManifestKey, v.CreatedAt.UTC().Format(time.RFC3339Nano),
 	)
 	return err
@@ -245,8 +248,9 @@ func (r *Repository) SaveChunk(driveID string, c ChunkRef) error {
 		enc = 1
 	}
 	_, err := r.db.Exec(
-		`INSERT OR IGNORE INTO chunks (drive_id, hash, encrypted, object_key, size, message_id, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO chunks (drive_id, hash, encrypted, object_key, size, message_id, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(drive_id, hash, encrypted) DO NOTHING`,
 		driveID, c.Hash, enc, c.ObjectKey, c.WireSize, c.MessageID, time.Now().UTC().Format(time.RFC3339Nano),
 	)
 	return err

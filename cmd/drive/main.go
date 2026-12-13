@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"localdrive/internal/app"
+	"localdrive/internal/database"
 	"localdrive/internal/platform"
 	webassets "localdrive/web"
 )
@@ -27,6 +29,7 @@ func main() {
 }
 
 func run(args []string) error {
+	database.LoadDotEnv()
 	if len(args) == 0 {
 		return runServe(nil)
 	}
@@ -95,16 +98,19 @@ func runServe(args []string) error {
 	}
 	actualPort := ln.Addr().(*net.TCPAddr).Port
 
+	dbCfg := database.ConfigFromEnv(filepath.Join(dataDir, "teledrive.sqlite"))
 	application, err := app.New(app.Options{
-		DataDir: dataDir,
-		Port:    actualPort,
-		S3Port:  *s3Port,
-		WebFS:   webFS,
+		DataDir:  dataDir,
+		DBConfig: &dbCfg,
+		Port:     actualPort,
+		S3Port:   *s3Port,
+		WebFS:    webFS,
 	})
 	if err != nil {
 		ln.Close()
 		return err
 	}
+	fmt.Printf("Database driver: %s\n", dbCfg.Type)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -175,7 +181,8 @@ func runAddFolder(args []string) error {
 	if err != nil {
 		return err
 	}
-	application, err := app.New(app.Options{DataDir: dataDir})
+	dbCfg := database.ConfigFromEnv(filepath.Join(dataDir, "teledrive.sqlite"))
+	application, err := app.New(app.Options{DataDir: dataDir, DBConfig: &dbCfg})
 	if err != nil {
 		return err
 	}
@@ -217,7 +224,8 @@ func runS3(args []string) error {
 		if err != nil {
 			return err
 		}
-		application, err := app.New(app.Options{DataDir: dataDir})
+		dbCfg := database.ConfigFromEnv(filepath.Join(dataDir, "teledrive.sqlite"))
+	application, err := app.New(app.Options{DataDir: dataDir, DBConfig: &dbCfg})
 		if err != nil {
 			return err
 		}
@@ -243,7 +251,8 @@ func runS3(args []string) error {
 		if err != nil {
 			return err
 		}
-		application, err := app.New(app.Options{DataDir: dataDir})
+		dbCfg := database.ConfigFromEnv(filepath.Join(dataDir, "teledrive.sqlite"))
+	application, err := app.New(app.Options{DataDir: dataDir, DBConfig: &dbCfg})
 		if err != nil {
 			return err
 		}
@@ -279,7 +288,8 @@ func runS3(args []string) error {
 		if err != nil {
 			return err
 		}
-		application, err := app.New(app.Options{DataDir: dataDir})
+		dbCfg := database.ConfigFromEnv(filepath.Join(dataDir, "teledrive.sqlite"))
+	application, err := app.New(app.Options{DataDir: dataDir, DBConfig: &dbCfg})
 		if err != nil {
 			return err
 		}
