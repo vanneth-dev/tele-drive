@@ -3,226 +3,541 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>TeleDrive — Local Telegram Drive &amp; S3 Gateway</title>
+    <title>TeleDrive — Local Telegram Drive and S3 Gateway</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
     <style>
       :root {
-        --bg: #0b0e14;
-        --surface: #151b28;
-        --surface-2: #1e2638;
-        --border: #273147;
-        --text: #f1f5f9;
-        --muted: #94a3b8;
-        --accent: #3b82f6;
-        --accent-hover: #2563eb;
-        --success: #10b981;
+        --bg: #ffffff;
+        --surface: #f6f8fa;
+        --surface-hover: #eef2f6;
+        --border: #e5e8ee;
+        --ink: #111827;
+        --muted: #525f75;
+        --subtle: #7c879b;
+        --accent: #0070f3;
+        --accent-hover: #005ad1;
+        --focus: rgba(0, 112, 243, 0.25);
       }
-      * { box-sizing: border-box; }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+
       body {
         margin: 0;
-        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
         background: var(--bg);
-        color: var(--text);
+        color: var(--ink);
+        font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 16px;
         line-height: 1.6;
       }
-      .wrap {
-        max-width: 960px;
+
+      a {
+        color: inherit;
+      }
+
+      a:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .page {
+        max-width: 780px;
         margin: 0 auto;
-        padding: 48px 20px 80px;
+        padding: 0 24px 96px;
       }
-      .hero {
-        text-align: center;
-        margin-bottom: 44px;
+
+      .nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 28px 0;
+        border-bottom: 1px solid var(--border);
       }
-      .logo {
-        width: 56px;
-        height: 56px;
-        border-radius: 16px;
-        background: linear-gradient(135deg, #3b82f6, #06b6d4);
+
+      .wordmark {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+        font-size: 1.05rem;
+        letter-spacing: -0.02em;
+        text-decoration: none;
+      }
+
+      .mark {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: var(--ink);
+        color: var(--bg);
         display: inline-grid;
         place-items: center;
-        font-weight: 800;
-        font-size: 1.35rem;
-        margin-bottom: 16px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: -0.03em;
       }
-      h1 {
-        font-size: clamp(2rem, 4.5vw, 3rem);
-        margin: 0 0 12px;
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        font-size: 0.92rem;
+        color: var(--muted);
+      }
+
+      .nav-links a {
+        text-decoration: none;
+      }
+
+      .nav-links a:hover {
+        color: var(--ink);
+      }
+
+      .hero {
+        padding: 72px 0 56px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .hero h1 {
+        margin: 0 0 18px;
+        font-size: clamp(2.15rem, 5vw, 3.15rem);
+        font-weight: 600;
+        line-height: 1.1;
+        letter-spacing: -0.035em;
+        max-width: 18ch;
+      }
+
+      .hero p {
+        margin: 0 0 32px;
+        font-size: 1.08rem;
+        color: var(--muted);
+        max-width: 56ch;
+      }
+
+      .hero-actions {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        flex-wrap: wrap;
+      }
+
+      .primary-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--accent);
+        color: #ffffff;
+        text-decoration: none;
+        font-weight: 500;
+        font-size: 0.95rem;
+        padding: 12px 20px;
+        border-radius: 10px;
+        transition: background 0.15s ease;
+      }
+
+      .primary-btn:hover {
+        background: var(--accent-hover);
+      }
+
+      .secondary-link {
+        font-size: 0.92rem;
+        color: var(--muted);
+        text-decoration: none;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 2px;
+      }
+
+      .secondary-link:hover {
+        color: var(--ink);
+        border-color: var(--ink);
+      }
+
+      .release-meta {
+        font-size: 0.88rem;
+        color: var(--subtle);
+      }
+
+      .section {
+        padding: 48px 0;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .section:last-of-type {
+        border-bottom: none;
+      }
+
+      .section h2 {
+        margin: 0 0 20px;
+        font-size: 1.15rem;
+        font-weight: 600;
         letter-spacing: -0.02em;
       }
-      .subtitle {
-        color: var(--muted);
-        font-size: 1.08rem;
-        max-width: 640px;
-        margin: 0 auto 24px;
-      }
-      .pill {
-        display: inline-block;
-        padding: 4px 12px;
-        border-radius: 999px;
-        font-size: 0.82rem;
-        font-weight: 600;
-        background: rgba(16, 185, 129, 0.14);
-        color: #6ee7b7;
-        border: 1px solid rgba(16, 185, 129, 0.35);
-        margin-bottom: 18px;
-      }
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-        gap: 14px;
-        margin-bottom: 36px;
-      }
-      .dl-card {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 18px;
-        text-decoration: none;
-        color: var(--text);
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        transition: border-color 0.15s ease, transform 0.15s ease;
-      }
-      .dl-card:hover {
-        border-color: var(--accent);
-        transform: translateY(-2px);
-      }
-      .dl-title { font-weight: 700; font-size: 1rem; }
-      .dl-sub { color: var(--muted); font-size: 0.84rem; }
-      .dl-btn {
-        margin-top: 8px;
-        display: inline-block;
-        background: var(--accent);
-        color: #fff;
-        text-align: center;
-        padding: 8px 12px;
-        border-radius: 9px;
-        font-size: 0.86rem;
-        font-weight: 600;
-      }
-      .card {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 22px;
-        margin-bottom: 18px;
-      }
-      .card h2 { margin-top: 0; font-size: 1.2rem; }
-      pre {
-        background: #080b10;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 14px;
-        overflow-x: auto;
-        font-size: 0.85rem;
-        color: #cbd5e1;
-      }
-      .features {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-        gap: 14px;
-        margin-bottom: 24px;
-      }
-      .feat {
+
+      .terminal {
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 12px;
-        padding: 16px;
+        overflow: hidden;
       }
-      .feat strong { display: block; margin-bottom: 4px; }
-      .feat span { color: var(--muted); font-size: 0.88rem; }
-      footer {
-        text-align: center;
+
+      .terminal-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 10px 8px 12px;
+        border-bottom: 1px solid var(--border);
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .os-tabs {
+        display: inline-flex;
+        gap: 4px;
+      }
+
+      .os-tab {
+        background: transparent;
+        border: none;
         color: var(--muted);
-        font-size: 0.86rem;
-        margin-top: 40px;
+        font-family: inherit;
+        font-size: 0.84rem;
+        font-weight: 500;
+        padding: 6px 10px;
+        border-radius: 7px;
+        cursor: pointer;
       }
-      footer a { color: #60a5fa; text-decoration: none; }
+
+      .os-tab:hover {
+        color: var(--ink);
+        background: var(--surface-hover);
+      }
+
+      .os-tab[aria-selected="true"] {
+        background: var(--bg);
+        color: var(--ink);
+        box-shadow: 0 1px 2px rgba(17, 24, 39, 0.06);
+      }
+
+      .copy-btn {
+        background: var(--bg);
+        border: 1px solid var(--border);
+        color: var(--ink);
+        font-family: inherit;
+        font-size: 0.82rem;
+        font-weight: 500;
+        padding: 5px 11px;
+        border-radius: 7px;
+        cursor: pointer;
+      }
+
+      .copy-btn:hover {
+        background: var(--surface-hover);
+      }
+
+      .terminal pre {
+        margin: 0;
+        padding: 18px 16px;
+        overflow-x: auto;
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.84rem;
+        line-height: 1.65;
+        color: var(--ink);
+      }
+
+      .downloads-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border-top: 1px solid var(--border);
+      }
+
+      .downloads-list li {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        align-items: center;
+        gap: 16px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .platform-name {
+        font-weight: 500;
+        font-size: 0.95rem;
+      }
+
+      .platform-file {
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.8rem;
+        color: var(--subtle);
+      }
+
+      .dl-action {
+        font-size: 0.88rem;
+        font-weight: 500;
+        color: var(--accent);
+        text-decoration: none;
+      }
+
+      .dl-action:hover {
+        text-decoration: underline;
+      }
+
+      .capabilities {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 28px 36px;
+      }
+
+      .cap h3 {
+        margin: 0 0 6px;
+        font-size: 0.96rem;
+        font-weight: 600;
+      }
+
+      .cap p {
+        margin: 0;
+        font-size: 0.92rem;
+        color: var(--muted);
+      }
+
+      .footer {
+        padding-top: 32px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        font-size: 0.86rem;
+        color: var(--subtle);
+      }
+
+      .footer-links {
+        display: flex;
+        gap: 20px;
+      }
+
+      .footer-links a {
+        text-decoration: none;
+      }
+
+      .footer-links a:hover {
+        color: var(--ink);
+      }
+
+      @media (max-width: 640px) {
+        .hero {
+          padding: 48px 0 40px;
+        }
+        .capabilities {
+          grid-template-columns: 1fr;
+          gap: 22px;
+        }
+        .downloads-list li {
+          grid-template-columns: 1fr auto;
+        }
+        .platform-file {
+          display: none;
+        }
+      }
     </style>
   </head>
   <body>
-    <div class="wrap">
-      <section class="hero">
-        <div class="logo">TD</div>
-        <div><span class="pill" id="version-pill">Latest Release</span></div>
-        <h1>TeleDrive</h1>
-        <p class="subtitle">
-          Single-binary local Telegram Drive &amp; S3-compatible gateway with streaming
-          <code>age</code> encryption, OS Keyring security, auto-backups, and SQLite / PostgreSQL support.
-        </p>
-      </section>
+    <div class="page">
+      <header class="nav">
+        <a class="wordmark" href="./">
+          <span class="mark" aria-hidden="true">TD</span>
+          <span>TeleDrive</span>
+        </a>
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#downloads">Downloads</a>
+          <a href="https://github.com/vanneth-dev/tele-drive/releases">Releases</a>
+          <a href="https://github.com/vanneth-dev/tele-drive">GitHub</a>
+        </nav>
+      </header>
 
-      <section class="grid">
-        <a class="dl-card" id="dl-darwin-arm64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">
-          <div class="dl-title">macOS (Apple Silicon)</div>
-          <div class="dl-sub">M1 / M2 / M3 / M4 • arm64</div>
-          <span class="dl-btn">Download drive-darwin-arm64</span>
-        </a>
-        <a class="dl-card" id="dl-darwin-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">
-          <div class="dl-title">macOS (Intel)</div>
-          <div class="dl-sub">x86_64 binary</div>
-          <span class="dl-btn">Download drive-darwin-amd64</span>
-        </a>
-        <a class="dl-card" id="dl-windows-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">
-          <div class="dl-title">Windows 11</div>
-          <div class="dl-sub">64-bit executable</div>
-          <span class="dl-btn">Download drive-windows-amd64.exe</span>
-        </a>
-        <a class="dl-card" id="dl-linux-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">
-          <div class="dl-title">Ubuntu / Linux</div>
-          <div class="dl-sub">Static ELF x86_64</div>
-          <span class="dl-btn">Download drive-linux-amd64</span>
-        </a>
-      </section>
+      <main>
+        <section class="hero">
+          <h1>Private cloud storage, stored in Telegram.</h1>
+          <p>
+            One local binary with a web file browser, streaming age encryption, automatic folder backups,
+            and an S3-compatible gateway for your projects. Runs with SQLite by default or PostgreSQL via .env.
+          </p>
+          <div class="hero-actions">
+            <a class="primary-btn" id="hero-download" href="https://github.com/vanneth-dev/tele-drive/releases/latest">
+              Download TeleDrive
+            </a>
+            <a class="secondary-link" href="#downloads">All platforms</a>
+            <span class="release-meta" id="release-version">Latest release</span>
+          </div>
+        </section>
 
-      <section class="features">
-        <div class="feat">
-          <strong>Zero Runtime Dependencies</strong>
-          <span>Embedded React UI + pure-Go SQLite &amp; PostgreSQL driver in one CGO_ENABLED=0 binary.</span>
+        <section class="section">
+          <h2>Run locally in seconds</h2>
+          <div class="terminal">
+            <div class="terminal-bar">
+              <div class="os-tabs" role="tablist" aria-label="Operating system">
+                <button class="os-tab" role="tab" aria-selected="true" data-os="mac">macOS</button>
+                <button class="os-tab" role="tab" aria-selected="false" data-os="win">Windows</button>
+                <button class="os-tab" role="tab" aria-selected="false" data-os="linux">Linux</button>
+              </div>
+              <button class="copy-btn" id="copy-cmd" type="button">Copy command</button>
+            </div>
+            <pre id="cmd-output">chmod +x ./drive-darwin-arm64
+./drive-darwin-arm64 serve --port 8765 --s3-port 9000</pre>
+          </div>
+        </section>
+
+        <section class="section" id="downloads">
+          <h2>Downloads</h2>
+          <ul class="downloads-list">
+            <li>
+              <span class="platform-name">macOS (Apple Silicon)</span>
+              <span class="platform-file">drive-darwin-arm64</span>
+              <a class="dl-action" id="dl-darwin-arm64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">macOS (Intel)</span>
+              <span class="platform-file">drive-darwin-amd64</span>
+              <a class="dl-action" id="dl-darwin-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">Windows 11 (64-bit)</span>
+              <span class="platform-file">drive-windows-amd64.exe</span>
+              <a class="dl-action" id="dl-windows-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+            <li>
+              <span class="platform-name">Ubuntu / Linux (x86_64)</span>
+              <span class="platform-file">drive-linux-amd64</span>
+              <a class="dl-action" id="dl-linux-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+            </li>
+          </ul>
+        </section>
+
+        <section class="section">
+          <h2>What runs on your machine</h2>
+          <div class="capabilities">
+            <div class="cap">
+              <h3>Encrypted before upload</h3>
+              <p>
+                Files and remote metadata encrypt in a bounded stream using age. Keys stay in your OS Keyring
+                with a passphrase recovery envelope in your private channel.
+              </p>
+            </div>
+            <div class="cap">
+              <h3>S3 gateway for your apps</h3>
+              <p>
+                Connect Next.js, Go, Python, Laravel, AWS CLI, or rclone to 127.0.0.1:9000 using standard
+                SigV4 credentials and path-style buckets.
+              </p>
+            </div>
+            <div class="cap">
+              <h3>Automatic folder backups</h3>
+              <p>
+                Approve local folders from the CLI, watch changes in the background, keep version history,
+                and restore any version to a new path.
+              </p>
+            </div>
+            <div class="cap">
+              <h3>Zero runtime dependencies</h3>
+              <p>
+                The web interface is embedded inside a single binary. Browse and search offline with SQLite,
+                or switch to PostgreSQL in .env whenever you need it.
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>TeleDrive</span>
+        <div class="footer-links">
+          <a href="https://github.com/vanneth-dev/tele-drive/releases">Releases</a>
+          <a id="checksums-link" href="https://github.com/vanneth-dev/tele-drive/releases/latest">SHA-256 Checksums</a>
+          <a href="https://github.com/vanneth-dev/tele-drive">Source on GitHub</a>
         </div>
-        <div class="feat">
-          <strong>Streaming age Encryption</strong>
-          <span>Keys live only in your OS Keyring with scrypt passphrase recovery stored in your private channel.</span>
-        </div>
-        <div class="feat">
-          <strong>S3-Compatible Gateway</strong>
-          <span>Connect Next.js, Go/Gin, Python, Laravel, AWS CLI, or rclone over loopback SigV4 on port 9000.</span>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2>Quick Start</h2>
-        <pre># macOS / Linux
-chmod +x ./drive-darwin-arm64
-./drive-darwin-arm64 serve --port 8765 --s3-port 9000
-
-# Windows (PowerShell)
-.\drive-windows-amd64.exe serve --port 8765 --s3-port 9000</pre>
-      </section>
-
-      <footer>
-        <a href="https://github.com/vanneth-dev/tele-drive">GitHub Repository</a> ·
-        <a href="https://github.com/vanneth-dev/tele-drive/releases">All Releases</a>
       </footer>
     </div>
 
     <script>
+      const commands = {
+        mac: "chmod +x ./drive-darwin-arm64\n./drive-darwin-arm64 serve --port 8765 --s3-port 9000",
+        win: ".\\drive-windows-amd64.exe serve --port 8765 --s3-port 9000",
+        linux: "chmod +x ./drive-linux-amd64\n./drive-linux-amd64 serve --port 8765 --s3-port 9000",
+      };
+
+      const cmdOutput = document.getElementById("cmd-output");
+      const tabs = document.querySelectorAll(".os-tab");
+      const copyBtn = document.getElementById("copy-cmd");
+      const heroBtn = document.getElementById("hero-download");
+
+      function selectOS(os) {
+        tabs.forEach((btn) => {
+          btn.setAttribute("aria-selected", btn.dataset.os === os ? "true" : "false");
+        });
+        cmdOutput.textContent = commands[os] || commands.mac;
+      }
+
+      tabs.forEach((btn) => {
+        btn.addEventListener("click", () => selectOS(btn.dataset.os));
+      });
+
+      copyBtn.addEventListener("click", () => {
+        navigator.clipboard?.writeText(cmdOutput.textContent).then(() => {
+          copyBtn.textContent = "Copied";
+          setTimeout(() => {
+            copyBtn.textContent = "Copy command";
+          }, 1800);
+        });
+      });
+
+      const ua = navigator.userAgent.toLowerCase();
+      let detectedKey = "drive-darwin-arm64";
+      let detectedLabel = "Download for macOS";
+      if (ua.includes("win")) {
+        selectOS("win");
+        detectedKey = "drive-windows-amd64.exe";
+        detectedLabel = "Download for Windows";
+      } else if (ua.includes("linux")) {
+        selectOS("linux");
+        detectedKey = "drive-linux-amd64";
+        detectedLabel = "Download for Linux";
+      } else {
+        selectOS("mac");
+      }
+      heroBtn.textContent = detectedLabel;
+
       fetch("https://api.github.com/repos/vanneth-dev/tele-drive/releases/latest")
         .then((r) => (r.ok ? r.json() : null))
         .then((rel) => {
           if (!rel || !rel.tag_name) return;
-          document.getElementById("version-pill").textContent = "Latest Release: " + rel.tag_name;
+          document.getElementById("release-version").textContent = rel.tag_name;
           const map = {
             "drive-darwin-arm64": "dl-darwin-arm64",
             "drive-darwin-amd64": "dl-darwin-amd64",
             "drive-windows-amd64.exe": "dl-windows-amd64",
             "drive-linux-amd64": "dl-linux-amd64",
+            "SHA256SUMS.txt": "checksums-link",
           };
           for (const asset of rel.assets || []) {
             const id = map[asset.name];
             if (id && asset.browser_download_url) {
               document.getElementById(id).href = asset.browser_download_url;
+            }
+            if (asset.name === detectedKey && asset.browser_download_url) {
+              heroBtn.href = asset.browser_download_url;
             }
           }
         })
