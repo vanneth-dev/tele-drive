@@ -9,13 +9,29 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-binaries:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate Version
+        id: meta
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [[ "${GITHUB_REF_NAME}" == v* ]] && [ "${GITHUB_REF_NAME#v}" != "${VERSION}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match VERSION file (${VERSION})" >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -28,36 +44,46 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.25"
+          cache: true
+          cache-dependency-path: go.sum
 
       - name: Build Frontend
         working-directory: web
         run: |
-          npm ci
-          npx tsc --noEmit
+          npm ci --prefer-offline --no-audit --no-fund
           npm run build
 
-      - name: Run Go Tests (SQLite)
-        env:
-          DB_TYPE: sqlite
-        run: go test -race ./...
+      - name: Upload Frontend Dist (for parallel test job)
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+          compression-level: 0
 
-      - name: Build Release Binaries (CGO_ENABLED=0)
+      - name: Cross-Compile Release Binaries in Parallel (CGO_ENABLED=0)
         run: |
-          VERSION="$(tr -d '[:space:]' < VERSION)"
-          if [[ "${GITHUB_REF_NAME}" == v* ]] && [ "${GITHUB_REF_NAME#v}" != "${VERSION}" ]; then
-            echo "Tag ${GITHUB_REF_NAME} does not match VERSION file (${VERSION})" >&2
-            exit 1
-          fi
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
           mkdir -p dist
           LDFLAGS="-s -w -X localdrive.VersionOverride=${VERSION}"
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-macOS-Apple-Silicon ./cmd/drive
-          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-macOS-Intel ./cmd/drive
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-Windows-x64.exe ./cmd/drive
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-Linux-x64 ./cmd/drive
+
+          # Pre-warm shared pure-Go build cache once, then link all 4 targets concurrently
+          CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-macOS-Apple-Silicon ./cmd/drive &
+          PID1=$!
+          CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-macOS-Intel ./cmd/drive &
+          PID2=$!
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-Windows-x64.exe ./cmd/drive &
+          PID3=$!
+          CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-Linux-x64 ./cmd/drive &
+          PID4=$!
+
+          wait "$PID1" "$PID2" "$PID3" "$PID4"
 
       - name: Build Debian Package (.deb)
         run: |
-          VERSION="$(tr -d '[:space:]' < VERSION)"
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
           PKG_DIR="build/teledrive_${VERSION}_amd64"
           mkdir -p "${PKG_DIR}/DEBIAN" "${PKG_DIR}/usr/bin" "${PKG_DIR}/usr/share/applications"
           cp dist/drive-Linux-x64 "${PKG_DIR}/usr/bin/drive"
@@ -101,29 +127,71 @@ jobs:
           EOF
           dpkg-deb --build --root-owner-group "${PKG_DIR}" "dist/TeleDrive-Ubuntu-Debian.deb"
 
-      - name: Upload Binaries & Deb Artifact
+      - name: Upload All Release Binaries & Deb
         uses: actions/upload-artifact@v4
         with:
           name: release-binaries
           path: dist/*
+          retention-days: 1
+          compression-level: 0
+
+      - name: Upload macOS Binaries Only
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-binaries
+          path: dist/drive-macOS-*
+          retention-days: 1
+          compression-level: 0
+
+      - name: Upload Windows Binary Only
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-binary
+          path: dist/drive-Windows-x64.exe
+          retention-days: 1
+          compression-level: 0
+
+  # Run full Go race tests in parallel with DMG and Windows installer packaging
+  test:
+    needs: build-binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Frontend Dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Run Go Tests (SQLite, Race Detector)
+        env:
+          DB_TYPE: sqlite
+        run: go test -race ./...
 
   build-macos-dmg:
     needs: build-binaries
     runs-on: macos-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Download Binaries
+      - name: Download macOS Binaries
         uses: actions/download-artifact@v4
         with:
-          name: release-binaries
+          name: macos-binaries
           path: dist
 
-      - name: Package macOS .dmg Installers
+      - name: Package macOS .dmg Installers in Parallel
         run: |
-          VERSION="$(tr -d '[:space:]' < VERSION)"
+          set -euo pipefail
+          VERSION="${{ needs.build-binaries.outputs.version }}"
           mkdir -p dmg-out
 
           build_dmg() {
@@ -179,39 +247,44 @@ jobs:
           EOF
             chmod +x "${STAGE}/Uninstall TeleDrive.command"
             ln -s /Applications "${STAGE}/Applications"
-            hdiutil create -volname "TeleDrive (${LABEL})" -srcfolder "${STAGE}" -ov -format UDZO "dmg-out/TeleDrive-macOS-${LABEL}.dmg"
+            hdiutil create -volname "TeleDrive (${LABEL})" -srcfolder "${STAGE}" -ov -format UDZO -imagekey zlib-level=6 "dmg-out/TeleDrive-macOS-${LABEL}.dmg"
           }
 
-          build_dmg Apple-Silicon
-          build_dmg Intel
+          build_dmg Apple-Silicon &
+          PID_ARM=$!
+          build_dmg Intel &
+          PID_X64=$!
+          wait "$PID_ARM" "$PID_X64"
 
       - name: Upload macOS DMG Artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-macos-dmg
           path: dmg-out/*.dmg
+          retention-days: 1
+          compression-level: 0
 
   build-windows-installer:
     needs: build-binaries
     runs-on: windows-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Download Binaries
+      - name: Download Windows Binary
         uses: actions/download-artifact@v4
         with:
-          name: release-binaries
+          name: windows-binary
           path: dist
 
       - name: Build Windows Setup Installer (.exe)
         shell: pwsh
         run: |
-          $version = (Get-Content -Raw VERSION).Trim()
-          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+          $version = "${{ needs.build-binaries.outputs.version }}"
+          $innoDir = "C:\Program Files (x86)\Inno Setup 6"
+          if (Test-Path "$innoDir\ISCC.exe") {
+            $env:PATH += ";$innoDir"
+          } elseif (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
             choco install innosetup -y --no-progress
-            $env:PATH += ";C:\Program Files (x86)\Inno Setup 6"
+            $env:PATH += ";$innoDir"
           }
           New-Item -ItemType Directory -Force win-out | Out-Null
           @"
@@ -226,7 +299,8 @@ jobs:
           RestartApplications=no
           OutputDir=win-out
           OutputBaseFilename=TeleDrive-Windows-Setup
-          Compression=lzma2
+          Compression=lzma2/fast
+          LZMANumBlockThreads=4
           SolidCompression=yes
           WizardStyle=modern
 
@@ -257,9 +331,11 @@ jobs:
         with:
           name: release-windows-installer
           path: win-out/*.exe
+          retention-days: 1
+          compression-level: 0
 
   publish:
-    needs: [build-binaries, build-macos-dmg, build-windows-installer]
+    needs: [test, build-binaries, build-macos-dmg, build-windows-installer]
     runs-on: ubuntu-latest
 
     steps:
@@ -267,6 +343,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: release-*
 
       - name: Assemble Release Files & Checksums
         run: |

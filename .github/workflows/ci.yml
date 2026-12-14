@@ -3,18 +3,25 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "HANDOFF.md"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "HANDOFF.md"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test-and-build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-
-    runs-on: ${{ matrix.os }}
-
+  # Build the OS-independent React bundle once on Linux instead of 3x across macOS/Windows/Linux
+  frontend:
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,22 +33,58 @@ jobs:
           cache: "npm"
           cache-dependency-path: web/package-lock.json
 
+      - name: Install & Build Frontend
+        working-directory: web
+        run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          npm run build
+
+      - name: Upload Frontend Dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+          compression-level: 0
+
+  test-and-build:
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Frontend Dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version: "1.25"
+          cache: true
+          cache-dependency-path: go.sum
 
-      - name: Build Frontend
-        working-directory: web
-        run: |
-          npm ci
-          npx tsc --noEmit
-          npm run build
-
-      - name: Run Go Tests (SQLite)
+      - name: Run Go Tests (SQLite, Race Detector on Linux)
+        if: runner.os == 'Linux'
         env:
           DB_TYPE: sqlite
-        run: go test -v -race ./...
+        run: go test -race ./...
+
+      - name: Run Go Tests (SQLite, Pure Go on macOS/Windows)
+        if: runner.os != 'Linux'
+        env:
+          DB_TYPE: sqlite
+          CGO_ENABLED: "0"
+        run: go test ./...
 
       - name: Build Native Binary (CGO_ENABLED=0)
         shell: bash

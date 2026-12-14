@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, BackupFolder } from '../api';
+import { IconFolder, IconRefresh, IconTrash } from './Icons';
 
 export const BackupPanel: React.FC = () => {
   const [folders, setFolders] = useState<BackupFolder[]>([]);
@@ -54,107 +55,175 @@ export const BackupPanel: React.FC = () => {
   };
 
   return (
-    <div className="card">
-      <h2>Automatic Folder Sync &amp; Backups (PC ⇔ Cloud ⇔ PC)</h2>
-      <div className="notice">
-        Approve a local folder on each PC using the same <code>--remote</code> cloud folder to keep PC(1) ⇔ Cloud ⇔ PC(2) in sync:
-        <pre style={{ marginTop: 8, marginBottom: 0 }}>
-          drive add-folder --remote backups/shared /path/to/your/folder
-        </pre>
-      </div>
-      {err && <div className="error-box">{err}</div>}
-      {msg && <div className="notice">{msg}</div>}
+    <div className="page-stack">
+      <section className="panel col" style={{ gap: 14 }}>
+        <div>
+          <h2 className="panel-title">Automatic folder sync and backups</h2>
+          <p className="panel-subtitle">
+            Approve a local folder on each computer with the same <code>--remote</code> cloud folder to keep machines in
+            two-way sync.
+          </p>
+        </div>
 
-      {folders.length === 0 ? (
-        <p className="muted">No approved sync folders yet. Run <code>drive add-folder &lt;path&gt;</code> and refresh.</p>
-      ) : (
-        folders.map((f) => (
-          <div key={f.id} className="card col" style={{ background: 'var(--surface-2)', gap: 10 }}>
-            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-                <strong>{f.localPath}</strong>
-                <span className="badge accent">
-                  {f.syncMode === 'backup' ? 'PC → Cloud (Backup)' : 'PC ⇔ Cloud ⇔ PC (Two-Way)'}
-                </span>
-              </div>
-              <span className="muted">Last sync: {f.lastSyncAt ? new Date(f.lastSyncAt).toLocaleString() : 'Never'}</span>
-            </div>
+        <pre>drive add-folder --remote backups/shared /path/to/your/folder</pre>
 
-            <div className="row" style={{ gap: 10 }}>
-              <label className="row" style={{ gap: 6 }}>
-                Mode:
-                <select
-                  value={f.syncMode || 'bidirectional'}
-                  onChange={(e) =>
-                    setFolders((prev) =>
-                      prev.map((x) =>
-                        x.id === f.id
-                          ? { ...x, syncMode: e.target.value as 'bidirectional' | 'backup' }
-                          : x
-                      )
-                    )
-                  }
-                >
-                  <option value="bidirectional">Two-Way Sync (PC ⇔ Cloud ⇔ PC)</option>
-                  <option value="backup">Backup Only (PC → Cloud)</option>
-                </select>
-              </label>
+        {err && <div className="error-box">{err}</div>}
+        {msg && <div className="notice">{msg}</div>}
 
-              <label className="row" style={{ gap: 6, flex: 1, minWidth: 220 }}>
-                Cloud folder:
-                <input
-                  type="text"
-                  value={f.remotePrefix || ''}
-                  placeholder="backups/shared"
-                  onChange={(e) =>
-                    setFolders((prev) =>
-                      prev.map((x) => (x.id === f.id ? { ...x, remotePrefix: e.target.value } : x))
-                    )
-                  }
-                  style={{ flex: 1 }}
-                />
-              </label>
-            </div>
-
-            <div className="row">
-              <label className="row">
-                <input
-                  type="checkbox"
-                  checked={f.enabled}
-                  onChange={(e) => setFolders((prev) => prev.map((x) => (x.id === f.id ? { ...x, enabled: e.target.checked } : x)))}
-                />
-                Enabled
-              </label>
-              <label className="row">
-                Interval (sec):
-                <input
-                  type="number"
-                  min={10}
-                  value={f.scheduleIntervalSec}
-                  onChange={(e) => setFolders((prev) => prev.map((x) => (x.id === f.id ? { ...x, scheduleIntervalSec: Number(e.target.value) } : x)))}
-                  style={{ width: 90 }}
-                />
-              </label>
-              <input
-                type="text"
-                placeholder="Exclusions (comma-separated globs)"
-                value={f.exclusions.join(', ')}
-                onChange={(e) =>
-                  setFolders((prev) =>
-                    prev.map((x) =>
-                      x.id === f.id ? { ...x, exclusions: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) } : x
-                    )
-                  )
-                }
-                style={{ flex: 1, minWidth: 220 }}
-              />
-              <button onClick={() => void handleSave(f)}>Save</button>
-              <button className="secondary" onClick={() => void handleSync(f)}>Sync Now</button>
-              <button className="danger" onClick={() => void api.deleteBackupFolder(f.id).then(load)}>Remove</button>
+        {folders.length === 0 ? (
+          <div className="sub-panel">
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>No approved sync folders yet</div>
+            <div className="muted">
+              Run <code>drive add-folder &lt;path&gt;</code> in your terminal, then reload this page.
             </div>
           </div>
-        ))
-      )}
+        ) : (
+          <div className="col" style={{ gap: 14 }}>
+            {folders.map((f) => (
+              <div key={f.id} className="sub-panel col" style={{ gap: 14 }}>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <div className="row" style={{ gap: 10 }}>
+                    <span className="ft-chip folder">
+                      <IconFolder size={16} />
+                    </span>
+                    <div>
+                      <div className="mono" style={{ fontSize: 13, fontWeight: 600 }}>
+                        {f.localPath}
+                      </div>
+                      <div className="muted tabular" style={{ fontSize: 12 }}>
+                        Last sync: {f.lastSyncAt ? new Date(f.lastSyncAt).toLocaleString() : 'Never'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="row" style={{ gap: 8 }}>
+                    <span className="badge accent">
+                      {f.syncMode === 'backup' ? 'Backup only' : 'Two-way sync'}
+                    </span>
+                    <span className={`badge ${f.enabled ? 'ok' : ''}`}>
+                      {f.enabled ? 'Enabled' : 'Paused'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="form-grid-3">
+                  <label className="field-label">
+                    Sync mode
+                    <select
+                      value={f.syncMode || 'bidirectional'}
+                      onChange={(e) =>
+                        setFolders((prev) =>
+                          prev.map((x) =>
+                            x.id === f.id
+                              ? { ...x, syncMode: e.target.value as 'bidirectional' | 'backup' }
+                              : x
+                          )
+                        )
+                      }
+                    >
+                      <option value="bidirectional">Two-way sync (PC ⇔ Cloud ⇔ PC)</option>
+                      <option value="backup">Backup only (PC → Cloud)</option>
+                    </select>
+                  </label>
+
+                  <label className="field-label">
+                    Cloud folder
+                    <input
+                      type="text"
+                      value={f.remotePrefix || ''}
+                      placeholder="backups/shared"
+                      onChange={(e) =>
+                        setFolders((prev) =>
+                          prev.map((x) => (x.id === f.id ? { ...x, remotePrefix: e.target.value } : x))
+                        )
+                      }
+                    />
+                  </label>
+
+                  <label className="field-label">
+                    Interval (seconds)
+                    <input
+                      type="number"
+                      min={10}
+                      value={f.scheduleIntervalSec}
+                      onChange={(e) =>
+                        setFolders((prev) =>
+                          prev.map((x) =>
+                            x.id === f.id ? { ...x, scheduleIntervalSec: Number(e.target.value) } : x
+                          )
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+
+                <label className="field-label">
+                  Exclusions (comma-separated globs)
+                  <input
+                    type="text"
+                    placeholder="node_modules, .DS_Store, *.tmp"
+                    value={f.exclusions.join(', ')}
+                    onChange={(e) =>
+                      setFolders((prev) =>
+                        prev.map((x) =>
+                          x.id === f.id
+                            ? {
+                                ...x,
+                                exclusions: e.target.value
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                              }
+                            : x
+                        )
+                      )
+                    }
+                  />
+                </label>
+
+                <div
+                  className="row"
+                  style={{
+                    justifyContent: 'space-between',
+                    paddingTop: 10,
+                    borderTop: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <label className="row" style={{ gap: 7, fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={f.enabled}
+                      onChange={(e) =>
+                        setFolders((prev) =>
+                          prev.map((x) => (x.id === f.id ? { ...x, enabled: e.target.checked } : x))
+                        )
+                      }
+                    />
+                    Scheduled sync enabled
+                  </label>
+
+                  <div className="row" style={{ gap: 8 }}>
+                    <button type="button" onClick={() => void handleSave(f)}>
+                      Save settings
+                    </button>
+                    <button type="button" className="secondary" onClick={() => void handleSync(f)}>
+                      <IconRefresh size={14} />
+                      Sync now
+                    </button>
+                    <button
+                      type="button"
+                      className="danger-ghost"
+                      onClick={() => void api.deleteBackupFolder(f.id).then(load)}
+                    >
+                      <IconTrash size={14} />
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 };

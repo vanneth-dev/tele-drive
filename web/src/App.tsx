@@ -7,6 +7,26 @@ import { BackupPanel } from './components/BackupPanel';
 import { S3Panel } from './components/S3Panel';
 import { EnvSettingsPanel } from './components/EnvSettingsPanel';
 import { AgentChatPanel } from './components/AgentChatPanel';
+import {
+  IconCheck,
+  IconChevronDown,
+  IconCloud,
+  IconDatabase,
+  IconDownload,
+  IconFolder,
+  IconLock,
+  IconLogo,
+  IconMenu,
+  IconMoon,
+  IconRefresh,
+  IconSettings,
+  IconShield,
+  IconSparkles,
+  IconSun,
+  IconTrash,
+  IconUpload,
+  IconX,
+} from './components/Icons';
 
 interface Toast {
   id: number;
@@ -14,7 +34,19 @@ interface Toast {
   text: string;
 }
 
+type Theme = 'light' | 'dark';
+
+function getInitialTheme(): Theme {
+  try {
+    const saved = localStorage.getItem('teledrive-theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {}
+  return 'light';
+}
+
 export const App: React.FC = () => {
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [railOpen, setRailOpen] = useState(false);
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [drives, setDrives] = useState<Drive[]>([]);
   const [activeDriveId, setActiveDriveId] = useState('');
@@ -28,6 +60,19 @@ export const App: React.FC = () => {
   const uploadTriggerRef = useRef<(() => void) | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('teledrive-theme', theme);
+    } catch {}
+  }, [theme]);
+
+  useEffect(() => {
+    setRailOpen(false);
+  }, [location.pathname]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
 
   const notify = useCallback((kind: 'ok' | 'err', text: string) => {
     const id = Date.now() + Math.random();
@@ -131,34 +176,62 @@ export const App: React.FC = () => {
 
   if (!status) {
     return (
-      <div className="center-shell" style={{ textAlign: 'center' }}>
-        <p className="muted">Loading TeleDrive...</p>
+      <div className="auth-backdrop">
+        <div className="brand-mark">
+          <div className="brand-emblem">
+            <IconLogo size={16} />
+          </div>
+          <span>Loading TeleDrive...</span>
+        </div>
       </div>
     );
   }
 
   if (!status.authenticated) {
     return (
-      <div className="center-shell">
-        <div className="card col">
-          <div className="brand-title">
-            <div className="brand-logo">TD</div>
-            TeleDrive Local Access
+      <div className="auth-backdrop">
+        <div className="auth-shell">
+          <div className="auth-header">
+            <div className="brand-mark">
+              <div className="brand-emblem">
+                <IconLogo size={16} />
+              </div>
+              <span>TeleDrive</span>
+            </div>
+            <button
+              type="button"
+              className="ghost icon-btn"
+              onClick={toggleTheme}
+              title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              aria-label="Toggle color theme"
+            >
+              {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
+            </button>
           </div>
-          <p className="muted" style={{ margin: 0 }}>
-            Open the bootstrap URL printed in your terminal, or paste your local authorization token below.
-          </p>
-          <form className="row" onSubmit={(e) => void handleBootstrap(e)}>
-            <input
-              type="password"
-              placeholder="Local bootstrap token"
-              value={manualToken}
-              onChange={(e) => setManualToken(e.target.value)}
-              style={{ flex: 1 }}
-              required
-            />
-            <button type="submit">Authorize Browser</button>
-          </form>
+
+          <div className="auth-card">
+            <div>
+              <h2>Authorize this browser</h2>
+              <p className="panel-subtitle">
+                Open the bootstrap link printed in your terminal, or paste your local authorization token below.
+              </p>
+            </div>
+            <form className="col" onSubmit={(e) => void handleBootstrap(e)}>
+              <label className="field-label">
+                Local bootstrap token
+                <input
+                  type="password"
+                  placeholder="Paste token from terminal"
+                  value={manualToken}
+                  onChange={(e) => setManualToken(e.target.value)}
+                  required
+                />
+              </label>
+              <div>
+                <button type="submit">Authorize browser</button>
+              </div>
+            </form>
+          </div>
         </div>
       </div>
     );
@@ -176,6 +249,8 @@ export const App: React.FC = () => {
             element={
               <SetupWizard
                 status={status}
+                theme={theme}
+                onToggleTheme={toggleTheme}
                 onRefresh={refresh}
                 onComplete={() => {
                   setSetupDone(true);
@@ -189,114 +264,177 @@ export const App: React.FC = () => {
         </Routes>
         <div className="toast-stack">
           {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>
+            <div key={t.id} className={`toast ${t.kind}`}>
+              {t.kind === 'ok' ? <IconCheck size={15} /> : <IconX size={15} />}
+              <span>{t.text}</span>
+            </div>
           ))}
         </div>
       </>
     );
   }
 
+  const isFilesRoute = location.pathname.startsWith('/files') || location.pathname.startsWith('/trash');
+  const isAssistantRoute = location.pathname.startsWith('/assistant');
+  const isFlushWorkspace = isFilesRoute || isAssistantRoute;
+
   const pageTitle = location.pathname.startsWith('/trash')
     ? 'Trash'
     : location.pathname.startsWith('/backups')
     ? 'Auto-Backup Folders'
     : location.pathname.startsWith('/s3')
-    ? 'S3-Compatible Gateway'
+    ? 'S3 Gateway'
     : location.pathname.startsWith('/assistant')
-    ? 'Local AI Assistant'
+    ? 'AI Assistant'
     : location.pathname.startsWith('/settings')
     ? 'Settings'
     : 'My Files';
 
   return (
-    <div className="layout">
-      <aside className="sidebar">
-        <div className="brand-row">
-          <div className="brand-title">
-            <div className="brand-logo">TD</div>
-            TeleDrive
+    <div className="app-shell">
+      {railOpen && <div className="rail-backdrop" onClick={() => setRailOpen(false)} />}
+
+      <aside className={`rail ${railOpen ? 'open' : ''}`}>
+        <div className="rail-brand">
+          <div className="brand-mark">
+            <div className="brand-emblem">
+              <IconLogo size={16} />
+            </div>
+            <span>TeleDrive</span>
           </div>
-          <span className="badge ok">Online</span>
+          <span className="badge ok">
+            <span className="status-dot ok" />
+            Online
+          </span>
         </div>
 
         <button
-          className="upload-cta"
+          type="button"
+          className="rail-upload-btn"
           onClick={() => {
+            setRailOpen(false);
             if (!location.pathname.startsWith('/files')) {
               navigate('/files');
-              setTimeout(() => uploadTriggerRef.current?.(), 50);
+              setTimeout(() => uploadTriggerRef.current?.(), 60);
             } else {
               uploadTriggerRef.current?.();
             }
           }}
         >
-          ⬆️ Upload Files
+          <IconUpload size={15} />
+          Upload files
         </button>
 
-        {drives.length > 0 && (
-          <select
-            value={activeDrive?.id || ''}
-            onChange={(e) => setActiveDriveId(e.target.value)}
-            style={{ width: '100%' }}
-          >
-            {drives.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.encrypted ? '🔒 ' : '☁️ '}
-                {d.name}
-              </option>
-            ))}
-          </select>
+        {drives.length > 0 && activeDrive && (
+          <div className="drive-switcher">
+            <div className="drive-select-wrap">
+              {activeDrive.encrypted ? <IconLock size={14} /> : <IconCloud size={14} />}
+              <select
+                value={activeDrive.id}
+                onChange={(e) => setActiveDriveId(e.target.value)}
+                aria-label="Active drive"
+              >
+                {drives.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="drive-meta">
+              <span>{activeDrive.encrypted ? 'age encrypted' : 'Standard drive'}</span>
+              <span className="tabular">{formatBytes(activeDrive.maxFileSize)} / msg</span>
+            </div>
+          </div>
         )}
 
-        <nav className="nav-list">
-          <NavLink to="/files" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-            📁 My Files
-          </NavLink>
-          <NavLink to="/trash" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-            🗑️ Trash
-          </NavLink>
-          <NavLink to="/backups" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-            🔄 Auto-Backup
-          </NavLink>
-          <NavLink to="/s3" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-            🪣 S3 Gateway
-          </NavLink>
-          <NavLink to="/assistant" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-            🤖 AI Assistant
-          </NavLink>
-          <NavLink to="/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
-            ⚙️ Settings
-          </NavLink>
+        <nav className="nav-groups" aria-label="Main navigation">
+          <div className="nav-group">
+            <div className="nav-group-label">Storage</div>
+            <NavLink to="/files" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <IconFolder size={16} />
+              <span>My Files</span>
+            </NavLink>
+            <NavLink to="/trash" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <IconTrash size={16} />
+              <span>Trash</span>
+            </NavLink>
+          </div>
+
+          <div className="nav-group">
+            <div className="nav-group-label">Sync &amp; Tools</div>
+            <NavLink to="/backups" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <IconRefresh size={16} />
+              <span>Auto-Backup</span>
+            </NavLink>
+            <NavLink to="/s3" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <IconDatabase size={16} />
+              <span>S3 Gateway</span>
+            </NavLink>
+            <NavLink to="/assistant" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <IconSparkles size={16} />
+              <span>AI Assistant</span>
+            </NavLink>
+          </div>
+
+          <div className="nav-group">
+            <div className="nav-group-label">System</div>
+            <NavLink to="/settings" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <IconSettings size={16} />
+              <span>Settings</span>
+            </NavLink>
+          </div>
         </nav>
 
-        <div className="sidebar-footer">
-          {activeDrive && (
-            <>
-              <span className="badge accent">
-                {activeDrive.encrypted ? '🔒 age Encrypted' : 'Standard Drive'}
-              </span>
-              <span className="muted" style={{ fontSize: '0.78rem' }}>
-                Limit: {formatBytes(activeDrive.maxFileSize)} / msg
-              </span>
-            </>
-          )}
+        <div className="rail-footer">
+          <div className="rail-status">
+            <IconShield size={14} />
+            <span>Local loopback</span>
+          </div>
+          <button
+            type="button"
+            className="ghost icon-btn"
+            onClick={toggleTheme}
+            title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+            aria-label="Toggle color theme"
+          >
+            {theme === 'light' ? <IconMoon size={15} /> : <IconSun size={15} />}
+          </button>
         </div>
       </aside>
 
-      <div className="main-area">
-        <header className="main-header">
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{pageTitle}</h2>
+      <div className="workspace">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="ghost icon-btn mobile-menu-btn"
+              onClick={() => setRailOpen(true)}
+              aria-label="Open navigation"
+            >
+              <IconMenu size={18} />
+            </button>
+            <h1 className="topbar-title">{pageTitle}</h1>
+          </div>
+
           <div className="row">
-            <span className="muted">Tip: Drag &amp; drop files anywhere in My Files to upload</span>
+            {activeDrive && (
+              <span className={`badge ${activeDrive.encrypted ? 'accent' : ''}`}>
+                {activeDrive.encrypted ? <IconLock size={12} /> : <IconCloud size={12} />}
+                {activeDrive.name}
+              </span>
+            )}
           </div>
         </header>
 
-        <main className="main-content">
+        <main className={`workspace-body ${isFlushWorkspace ? 'flush' : ''}`}>
           {disconnectInfo && (
-            <div className="warning">
-              <strong>Session revocation reported an error:</strong> {disconnectInfo.err}
-              <br />
-              {disconnectInfo.manualSteps}
+            <div style={{ padding: isFlushWorkspace ? '14px 20px 0' : '0 0 16px' }}>
+              <div className="warning">
+                <strong>Session revocation reported an error:</strong> {disconnectInfo.err}
+                <br />
+                {disconnectInfo.manualSteps}
+              </div>
             </div>
           )}
 
@@ -334,23 +472,44 @@ export const App: React.FC = () => {
             <Route
               path="/settings"
               element={
-                <div className="col" style={{ gap: 16 }}>
+                <div className="page-stack">
                   <EnvSettingsPanel onNotify={notify} />
-                  <div className="card col">
-                    <h2>Service &amp; Session Settings</h2>
-                    <div className="notice">{status.sessionNotice}</div>
-                    <p className="muted" style={{ margin: 0 }}>
-                      <strong>Stopping TeleDrive ({status.os}):</strong> {status.stopGuide}
-                    </p>
-                    <p className="muted" style={{ margin: 0 }}>
-                      Closing this browser tab keeps active backups and the S3 gateway running in the background.
-                    </p>
+                  <section className="panel col" style={{ gap: 14 }}>
                     <div>
-                      <button className="danger" onClick={() => void handleDisconnect()}>
-                        Disconnect Telegram &amp; Wipe Local Credentials
+                      <h2 className="panel-title">Service and session</h2>
+                      <p className="panel-subtitle">
+                        Closing this browser tab keeps active folder syncs and the S3 gateway running in the background.
+                      </p>
+                    </div>
+                    <div className="notice">{status.sessionNotice}</div>
+                    <div className="sub-panel">
+                      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                        Stopping TeleDrive ({status.os})
+                      </div>
+                      <div className="muted">{status.stopGuide}</div>
+                    </div>
+                    <div
+                      style={{
+                        paddingTop: 12,
+                        borderTop: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>Disconnect Telegram session</div>
+                        <div className="muted">
+                          Revokes this session and wipes local credentials from your OS Keyring.
+                        </div>
+                      </div>
+                      <button type="button" className="danger" onClick={() => void handleDisconnect()}>
+                        Disconnect and wipe credentials
                       </button>
                     </div>
-                  </div>
+                  </section>
                 </div>
               }
             />
@@ -361,30 +520,35 @@ export const App: React.FC = () => {
 
       {transfers.length > 0 && !trayDismissed && (
         <div className="transfers-tray">
-          <div className="transfers-header" onClick={() => setTrayOpen(!trayOpen)}>
+          <div className="transfers-head" onClick={() => setTrayOpen(!trayOpen)}>
             <span>
               {activeTransfersCount > 0
-                ? `Uploading / Downloading (${activeTransfersCount} active)`
-                : `Recent Transfers (${transfers.length})`}
+                ? `Active transfers (${activeTransfersCount})`
+                : `Recent transfers (${transfers.length})`}
             </span>
-            <div className="row" style={{ gap: 6 }}>
-              <span>{trayOpen ? '▾' : '▴'}</span>
+            <div className="row" style={{ gap: 4 }}>
+              <IconChevronDown
+                size={15}
+                className={trayOpen ? '' : 'muted'}
+              />
               <button
-                className="ghost"
-                style={{ padding: '0 4px', fontSize: '0.85rem' }}
+                type="button"
+                className="ghost icon-btn"
+                style={{ width: 24, height: 24, padding: 2 }}
                 title="Dismiss"
+                aria-label="Dismiss transfers"
                 onClick={(e) => {
                   e.stopPropagation();
                   setTrayDismissed(true);
                   setTrayOpen(false);
                 }}
               >
-                ✕
+                <IconX size={13} />
               </button>
             </div>
           </div>
           {trayOpen && (
-            <div className="transfers-body">
+            <div className="transfers-list">
               {transfers.slice(0, 8).map((t) => {
                 const pct =
                   t.bytesTotal > 0
@@ -393,21 +557,33 @@ export const App: React.FC = () => {
                     ? 100
                     : 0;
                 return (
-                  <div key={t.id} className="transfer-row">
+                  <div key={t.id} className="transfer-item">
                     <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {t.kind === 'upload' ? '⬆️ ' : '⬇️ '}
-                        {t.filePath}
+                      <span
+                        className="row"
+                        style={{
+                          gap: 6,
+                          flexWrap: 'nowrap',
+                          overflow: 'hidden',
+                          minWidth: 0,
+                        }}
+                      >
+                        {t.kind === 'upload' ? <IconUpload size={13} /> : <IconDownload size={13} />}
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {t.filePath}
+                        </span>
                       </span>
-                      <span className="muted">{t.status === 'completed' ? '✓' : t.status === 'failed' ? '✕' : `${pct}%`}</span>
+                      <span className="muted tabular">
+                        {t.status === 'completed' ? 'Done' : t.status === 'failed' ? 'Failed' : `${pct}%`}
+                      </span>
                     </div>
-                    <div className="progress-bar">
+                    <div className="progress-track">
                       <div
                         className={`progress-fill ${t.status === 'completed' ? 'ok' : t.status === 'failed' ? 'err' : ''}`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    {t.error && <span style={{ color: '#fca5a5', fontSize: '0.76rem' }}>{t.error}</span>}
+                    {t.error && <span style={{ color: 'var(--danger)', fontSize: 12 }}>{t.error}</span>}
                   </div>
                 );
               })}
@@ -416,11 +592,11 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      <div className="toast-stack">
+      <div className="toast-stack" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`}>
-            {t.kind === 'ok' ? '✓ ' : '⚠️ '}
-            {t.text}
+            {t.kind === 'ok' ? <IconCheck size={15} /> : <IconX size={15} />}
+            <span>{t.text}</span>
           </div>
         ))}
       </div>

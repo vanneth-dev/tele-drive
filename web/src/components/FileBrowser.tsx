@@ -1,6 +1,36 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, BackupFolder, Drive, FileEntry, FileVersion, formatBytes } from '../api';
+import {
+  IconArchive,
+  IconArrowLeft,
+  IconAudio,
+  IconChevronRight,
+  IconCloud,
+  IconDownload,
+  IconEdit,
+  IconExpand,
+  IconEye,
+  IconFile,
+  IconFileText,
+  IconFolder,
+  IconFolderPlus,
+  IconFolderUp,
+  IconGrid,
+  IconHome,
+  IconImage,
+  IconList,
+  IconLock,
+  IconPanelRight,
+  IconRefresh,
+  IconRestore,
+  IconSave,
+  IconSearch,
+  IconTrash,
+  IconUpload,
+  IconVideo,
+  IconX,
+} from './Icons';
 
 interface Props {
   activeDrive: Drive | null;
@@ -10,7 +40,7 @@ interface Props {
   onRefreshDrives: () => Promise<void>;
 }
 
-type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'folder' | 'other';
+type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'folder' | 'archive' | 'other';
 type SortBy = 'name' | 'date' | 'size';
 type ViewMode = 'list' | 'grid';
 
@@ -29,27 +59,32 @@ function getPreviewKind(entry: FileEntry): PreviewKind {
   ) {
     return 'text';
   }
+  if (/\.(zip|tar|gz|7z|rar)$/.test(name)) return 'archive';
   return 'other';
 }
 
-function fileIcon(entry: FileEntry): string {
-  if (entry.isFolder) return '📁';
-  switch (getPreviewKind(entry)) {
-    case 'image':
-      return '🖼️';
-    case 'video':
-      return '🎬';
-    case 'audio':
-      return '🎵';
-    case 'pdf':
-      return '📕';
-    case 'text':
-      return '📄';
-    default:
-      if (/\.(zip|tar|gz|7z|rar)$/.test(entry.name.toLowerCase())) return '📦';
-      return '📎';
-  }
-}
+const FileTypeBadge: React.FC<{ entry: FileEntry; size?: 'sm' | 'lg' }> = ({ entry, size = 'sm' }) => {
+  const kind = getPreviewKind(entry);
+  const iconSize = size === 'lg' ? 22 : 16;
+  const icon =
+    kind === 'folder' ? (
+      <IconFolder size={iconSize} />
+    ) : kind === 'image' ? (
+      <IconImage size={iconSize} />
+    ) : kind === 'video' ? (
+      <IconVideo size={iconSize} />
+    ) : kind === 'audio' ? (
+      <IconAudio size={iconSize} />
+    ) : kind === 'pdf' || kind === 'text' ? (
+      <IconFileText size={iconSize} />
+    ) : kind === 'archive' ? (
+      <IconArchive size={iconSize} />
+    ) : (
+      <IconFile size={iconSize} />
+    );
+
+  return <span className={`ft-chip ${kind} ${size === 'lg' ? 'lg' : ''}`}>{icon}</span>;
+};
 
 interface UploadItem {
   file: File;
@@ -242,7 +277,6 @@ export const FileBrowser: React.FC<Props> = ({
   const sortedFiles = useMemo(() => {
     const copy = [...files];
     copy.sort((a, b) => {
-      // Folders always appear first like macOS Finder / Explorer
       if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
       let cmp = 0;
       if (sortBy === 'size') {
@@ -257,7 +291,6 @@ export const FileBrowser: React.FC<Props> = ({
     return copy;
   }, [files, sortBy, sortAsc]);
 
-  // Load versions and text preview whenever activeEntry changes
   useEffect(() => {
     if (!activeDrive || !activeEntry || activeEntry.isFolder) {
       setVersions([]);
@@ -282,7 +315,6 @@ export const FileBrowser: React.FC<Props> = ({
     }
   }, [activeDrive, activeEntry]);
 
-  // Keyboard shortcuts: Ctrl/Cmd+A select all, Spacebar Quick Look, Escape close
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -306,7 +338,10 @@ export const FileBrowser: React.FC<Props> = ({
         e.preventDefault();
         const idx = sortedFiles.findIndex((f) => f.id === activeEntry.id);
         if (idx >= 0) {
-          const nextIdx = e.key === 'ArrowRight' ? (idx + 1) % sortedFiles.length : (idx - 1 + sortedFiles.length) % sortedFiles.length;
+          const nextIdx =
+            e.key === 'ArrowRight'
+              ? (idx + 1) % sortedFiles.length
+              : (idx - 1 + sortedFiles.length) % sortedFiles.length;
           setActiveEntry(sortedFiles[nextIdx]);
           setSelectedIds(new Set([sortedFiles[nextIdx].id]));
         }
@@ -325,7 +360,10 @@ export const FileBrowser: React.FC<Props> = ({
           await api.uploadFile(activeDrive.id, currentPath, item.file, item.relativePath);
           okCount++;
         } catch (ex) {
-          onNotify('err', `Failed to upload ${item.relativePath || item.file.name}: ${ex instanceof Error ? ex.message : String(ex)}`);
+          onNotify(
+            'err',
+            `Failed to upload ${item.relativePath || item.file.name}: ${ex instanceof Error ? ex.message : String(ex)}`
+          );
         }
       }
       if (okCount > 0) {
@@ -535,7 +573,11 @@ export const FileBrowser: React.FC<Props> = ({
 
   const handleBatchDeleteForever = async () => {
     if (!activeDrive || selectedList.length === 0) return;
-    if (!window.confirm(`Permanently delete ${selectedList.length} item(s) from both TeleDrive and your Telegram channel? This cannot be undone.`)) {
+    if (
+      !window.confirm(
+        `Permanently delete ${selectedList.length} item(s) from both TeleDrive and your Telegram channel? This cannot be undone.`
+      )
+    ) {
       return;
     }
     let ok = 0;
@@ -576,7 +618,7 @@ export const FileBrowser: React.FC<Props> = ({
     try {
       await api.renameFile(activeDrive.id, renameTarget.id, renameValue.trim());
       setRenameTarget(null);
-      onNotify('ok', 'Renamed successfully');
+      onNotify('ok', 'Renamed');
       await loadFiles();
     } catch (ex) {
       onNotify('err', ex instanceof Error ? ex.message : String(ex));
@@ -587,7 +629,7 @@ export const FileBrowser: React.FC<Props> = ({
     if (!activeDrive) return;
     try {
       const res = await api.rebuildDrive(activeDrive.id);
-      onNotify('ok', `Rebuilt ${res.rebuiltVersions} version(s) from Telegram channel`);
+      onNotify('ok', `Synced ${res.rebuiltVersions} version(s) from Telegram channel`);
       await loadFiles();
     } catch (ex) {
       onNotify('err', ex instanceof Error ? ex.message : String(ex));
@@ -614,17 +656,21 @@ export const FileBrowser: React.FC<Props> = ({
   };
 
   if (!activeDrive) {
-    return <div className="card">No drive configured yet.</div>;
+    return (
+      <div style={{ padding: 24 }}>
+        <div className="panel">No drive configured yet.</div>
+      </div>
+    );
   }
 
   const renderPreviewContent = (entry: FileEntry, modalMode: boolean) => {
     const kind = getPreviewKind(entry);
     if (kind === 'folder') {
       return (
-        <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: 12 }}>
-          <div style={{ fontSize: modalMode ? '4rem' : '3rem' }}>📁</div>
+        <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: 14 }}>
+          <FileTypeBadge entry={entry} size="lg" />
           <strong>{entry.name}</strong>
-          <span className="muted">Folder · Double-click to open or download as .zip</span>
+          <span className="muted">Double-click to open, or download as a zip archive.</span>
         </div>
       );
     }
@@ -642,9 +688,9 @@ export const FileBrowser: React.FC<Props> = ({
       return modalMode ? (
         <iframe src={inlineSrc} title={entry.name} />
       ) : (
-        <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: 12 }}>
-          <div style={{ fontSize: '2.8rem' }}>📕</div>
-          <span className="muted">PDF Document · Click Quick Look to read inline</span>
+        <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: 14 }}>
+          <FileTypeBadge entry={entry} size="lg" />
+          <span className="muted">PDF document. Open Quick Look to read inline.</span>
         </div>
       );
     }
@@ -655,16 +701,16 @@ export const FileBrowser: React.FC<Props> = ({
       return <pre className="preview-text">{textPreview || '(Empty text file)'}</pre>;
     }
     return (
-      <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: 12 }}>
-        <div style={{ fontSize: '2.8rem' }}>{fileIcon(entry)}</div>
-        <span className="muted">{entry.mimeType || 'Binary file'} · Click Save to download</span>
+      <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: 14 }}>
+        <FileTypeBadge entry={entry} size="lg" />
+        <span className="muted">{entry.mimeType || 'Binary file'}</span>
       </div>
     );
   };
 
   return (
     <div
-      className="finder-shell"
+      className="finder-workspace"
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
@@ -705,11 +751,13 @@ export const FileBrowser: React.FC<Props> = ({
 
       {dragging && (
         <div className="dropzone-overlay">
-          <div className="dropzone-box">
-            <div className="dropzone-icon">☁️</div>
-            <h2 style={{ margin: '0 0 6px' }}>Drop files or folders to upload</h2>
+          <div className="dropzone-dialog">
+            <span className="ft-chip folder lg">
+              <IconCloud size={22} />
+            </span>
+            <h2 style={{ margin: 0, fontSize: 17 }}>Drop files or folders to upload</h2>
             <p className="muted" style={{ margin: 0 }}>
-              Uploading to <strong>{currentPath ? `/${currentPath}` : 'Root folder'}</strong>
+              Destination: <code>/{currentPath}</code>
               {activeDrive.encrypted ? ' (end-to-end encrypted)' : ''}
             </p>
           </div>
@@ -717,47 +765,54 @@ export const FileBrowser: React.FC<Props> = ({
       )}
 
       {activeDrive.encrypted && !activeDrive.unlocked && (
-        <div className="card">
-          <div className="warning">
-            This drive is encrypted and locked. Enter your recovery passphrase to unlock it in your OS Keyring.
-          </div>
-          <div className="row">
-            <input
-              type="password"
-              placeholder="Recovery passphrase"
-              value={recoverPass}
-              onChange={(e) => setRecoverPass(e.target.value)}
-            />
-            <button onClick={() => void handleUnlock()}>Unlock Drive</button>
+        <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--warn-soft)' }}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <div className="row" style={{ gap: 8, color: 'var(--warn)', fontWeight: 500 }}>
+              <IconLock size={15} />
+              <span>This drive is encrypted and locked. Enter your recovery passphrase to unlock it.</span>
+            </div>
+            <div className="row">
+              <input
+                type="password"
+                placeholder="Recovery passphrase"
+                value={recoverPass}
+                onChange={(e) => setRecoverPass(e.target.value)}
+              />
+              <button type="button" onClick={() => void handleUnlock()}>
+                Unlock drive
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Finder Toolbar */}
-      <div className="finder-toolbar">
-        <div className="row" style={{ gap: 8, flex: 1, minWidth: 260 }}>
+      {/* Primary Action Toolbar */}
+      <div className="finder-bar">
+        <div className="finder-bar-group">
           {!showTrash && (
             <button
-              className="secondary"
+              type="button"
+              className="secondary icon-btn"
               onClick={goParentFolder}
               disabled={!currentPath}
-              title="Go up one folder"
+              title="Up one folder"
+              aria-label="Up one folder"
             >
-              ← Back
+              <IconArrowLeft size={15} />
             </button>
           )}
-          <div className="search-box">
-            <span className="search-icon">🔍</span>
+          <div className="search-field">
+            <span className="search-field-icon">
+              <IconSearch size={14} />
+            </span>
             <input
               type="text"
-              placeholder={showTrash ? 'Filter trash...' : 'Search files & folders...'}
+              placeholder={showTrash ? 'Filter trash...' : 'Search files and folders...'}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-        </div>
 
-        <div className="row" style={{ gap: 8 }}>
           <div className="segmented" role="group" aria-label="View mode">
             <button
               type="button"
@@ -765,15 +820,17 @@ export const FileBrowser: React.FC<Props> = ({
               onClick={() => setViewMode('list')}
               title="List view"
             >
-              ☰ List
+              <IconList size={14} />
+              List
             </button>
             <button
               type="button"
               className={viewMode === 'grid' ? 'active' : ''}
               onClick={() => setViewMode('grid')}
-              title="Icon grid view"
+              title="Grid view"
             >
-              ⊞ Grid
+              <IconGrid size={14} />
+              Grid
             </button>
           </div>
 
@@ -784,59 +841,72 @@ export const FileBrowser: React.FC<Props> = ({
               setSortBy(k as SortBy);
               setSortAsc(dir === 'asc');
             }}
-            title="Sort items"
+            aria-label="Sort items"
           >
-            <option value="name:asc">Name (A → Z)</option>
-            <option value="name:desc">Name (Z → A)</option>
+            <option value="name:asc">Name (A–Z)</option>
+            <option value="name:desc">Name (Z–A)</option>
             <option value="date:desc">Newest first</option>
             <option value="date:asc">Oldest first</option>
             <option value="size:desc">Largest first</option>
           </select>
+        </div>
 
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => setInspectorOpen((v) => !v)}
-            title="Toggle Finder Preview & Inspector pane"
-          >
-            {inspectorOpen ? 'Hide Preview' : 'Show Preview'}
-          </button>
-
+        <div className="finder-bar-group">
           {!showTrash && (
             <>
-              <button className="secondary" onClick={() => setFolderModalOpen(true)}>
-                + New Folder
+              <button type="button" className="secondary" onClick={() => setFolderModalOpen(true)}>
+                <IconFolderPlus size={15} />
+                New folder
               </button>
-              <button className="secondary" onClick={() => folderInputRef.current?.click()}>
-                Upload Folder
+              <button type="button" className="secondary" onClick={() => folderInputRef.current?.click()}>
+                <IconFolderUp size={15} />
+                Upload folder
               </button>
-              <button onClick={() => fileInputRef.current?.click()}>Upload Files</button>
               {files.length > 0 && (
                 <button
+                  type="button"
                   className="secondary"
                   onClick={handleDownloadCurrentFolder}
-                  title="Download this entire folder as a .zip archive"
+                  title="Download this folder as a zip archive"
                 >
-                  ⬇ Download Folder (.zip)
+                  <IconDownload size={15} />
+                  Zip folder
                 </button>
               )}
             </>
           )}
-          <button className="secondary" onClick={() => void handleRebuild()} title="Sync index from Telegram channel">
-            ↻ Sync
+          <button
+            type="button"
+            className="secondary icon-btn"
+            onClick={() => void handleRebuild()}
+            title="Sync index from Telegram channel"
+            aria-label="Sync index from Telegram channel"
+          >
+            <IconRefresh size={15} />
+          </button>
+          <button
+            type="button"
+            className={`secondary icon-btn ${inspectorOpen ? '' : 'ghost'}`}
+            onClick={() => setInspectorOpen((v) => !v)}
+            title={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
+            aria-label="Toggle inspector pane"
+          >
+            <IconPanelRight size={15} />
           </button>
         </div>
       </div>
 
-      {/* Path Breadcrumbs + Select All Quick Control */}
-      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+      {/* Breadcrumbs & Count Subbar */}
+      <div className="finder-subbar">
         {!showTrash ? (
-          <div className="breadcrumbs" style={{ marginBottom: 0 }}>
+          <nav className="breadcrumbs" aria-label="Folder path">
             <button
+              type="button"
               className={`crumb-btn ${currentPath === '' ? 'current' : ''}`}
               onClick={() => navigateToFolder('')}
             >
-              🏠 Home
+              <IconHome size={14} />
+              Home
             </button>
             {currentPath
               .split('/')
@@ -846,8 +916,11 @@ export const FileBrowser: React.FC<Props> = ({
                 const isLast = idx === arr.length - 1;
                 return (
                   <React.Fragment key={target}>
-                    <span className="muted">/</span>
+                    <span className="crumb-sep">
+                      <IconChevronRight size={13} />
+                    </span>
                     <button
+                      type="button"
                       className={`crumb-btn ${isLast ? 'current' : ''}`}
                       onClick={() => navigateToFolder(target)}
                     >
@@ -856,28 +929,30 @@ export const FileBrowser: React.FC<Props> = ({
                   </React.Fragment>
                 );
               })}
-          </div>
+          </nav>
         ) : (
-          <div className="muted">Trash — select items to restore or permanently delete</div>
+          <span className="muted">Select items below to restore or permanently delete them.</span>
         )}
 
         {sortedFiles.length > 0 && (
-          <div className="row" style={{ gap: 8 }}>
-            <span className="muted">{sortedFiles.length} item{sortedFiles.length === 1 ? '' : 's'}</span>
+          <div className="row" style={{ gap: 10 }}>
+            <span className="muted tabular">
+              {sortedFiles.length} item{sortedFiles.length === 1 ? '' : 's'}
+            </span>
             <button type="button" className="ghost" onClick={toggleSelectAll}>
-              {allSelected ? 'Deselect All' : 'Select All'}
+              {allSelected ? 'Deselect all' : 'Select all'}
             </button>
           </div>
         )}
       </div>
 
-      {/* Multi-Select Batch Action Bar */}
+      {/* Multi-Select Batch Bar */}
       {selectedList.length > 0 && (
-        <div className="finder-selection-bar">
+        <div className="selection-bar">
           <div className="row" style={{ gap: 10 }}>
-            <strong>{selectedList.length} selected</strong>
+            <span className="selection-count">{selectedList.length} selected</span>
             <button type="button" className="ghost" onClick={toggleSelectAll}>
-              {allSelected ? 'Clear Selection' : `Select All (${sortedFiles.length})`}
+              {allSelected ? 'Clear' : `Select all (${sortedFiles.length})`}
             </button>
           </div>
           <div className="row" style={{ gap: 8 }}>
@@ -888,20 +963,21 @@ export const FileBrowser: React.FC<Props> = ({
                   disabled={downloadingBatch}
                   onClick={() => void handleDownloadSelected(false)}
                 >
+                  <IconDownload size={14} />
                   {downloadingBatch
                     ? 'Preparing...'
                     : selectedList.length === 1 && !selectedList[0].isFolder
-                    ? '⬇ Download'
-                    : '⬇ Download Selected (.zip)'}
+                    ? 'Download'
+                    : 'Download zip'}
                 </button>
                 <button
                   type="button"
                   className="secondary"
                   disabled={downloadingBatch}
                   onClick={() => void handleDownloadSelected(true)}
-                  title="Choose where to save on your computer"
                 >
-                  💾 Save As...
+                  <IconSave size={14} />
+                  Save as
                 </button>
                 {selectedList.length === 1 && (
                   <button
@@ -912,20 +988,24 @@ export const FileBrowser: React.FC<Props> = ({
                       setRenameValue(selectedList[0].fullPath);
                     }}
                   >
+                    <IconEdit size={14} />
                     Rename
                   </button>
                 )}
                 <button type="button" className="danger" onClick={() => void handleBatchTrash()}>
+                  <IconTrash size={14} />
                   Move to Trash
                 </button>
               </>
             ) : (
               <>
                 <button type="button" className="secondary" onClick={() => void handleBatchRestore()}>
-                  Restore Selected
+                  <IconRestore size={14} />
+                  Restore selected
                 </button>
                 <button type="button" className="danger" onClick={() => void handleBatchDeleteForever()}>
-                  Delete Forever
+                  <IconTrash size={14} />
+                  Delete forever
                 </button>
               </>
             )}
@@ -933,421 +1013,445 @@ export const FileBrowser: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Finder Main Area + Right Preview Inspector */}
-      {sortedFiles.length === 0 && !loading ? (
-        showTrash ? (
-          <div className="card" style={{ textAlign: 'center', padding: '44px 20px' }}>
-            <div style={{ fontSize: '2rem', marginBottom: 8 }}>🗑️</div>
-            <h3 style={{ marginBottom: 4 }}>Trash is empty</h3>
-            <p className="muted">Deleted files appear here and can be restored anytime.</p>
-          </div>
-        ) : (
-          <div
-            className={`empty-dropzone ${dragging ? 'dragging' : ''}`}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <div style={{ fontSize: '2.2rem', marginBottom: 8 }}>⬆️</div>
-            <h3 style={{ margin: '0 0 6px' }}>Drop files or folders here, or click to upload</h3>
-            <p className="muted" style={{ margin: 0 }}>
-              Supports up to {formatBytes(activeDrive.maxFileSize)} per Telegram message (larger files auto-split)
-            </p>
-          </div>
-        )
-      ) : (
-        <div className="finder-split">
-          <div className="finder-main">
-            {viewMode === 'grid' ? (
-              <div className="finder-grid">
-                {sortedFiles.map((f) => {
-                  const isSel = selectedIds.has(f.id);
-                  const isImg = !f.isFolder && !f.trashed && getPreviewKind(f) === 'image';
-                  return (
-                    <div
-                      key={f.id}
-                      className={`finder-card ${isSel ? 'selected' : ''}`}
-                      onClick={(e) => handleRowClick(f, e)}
-                      onDoubleClick={() => handleRowDoubleClick(f)}
-                    >
-                      <input
-                        type="checkbox"
-                        className="finder-card-check"
-                        checked={isSel}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={() => {
-                          setActiveEntry(f);
-                          toggleSelect(f.id);
-                        }}
-                        aria-label={`Select ${f.name}`}
-                      />
+      {/* Split Workspace: File List/Grid + Inspector */}
+      <div className="finder-body">
+        <div className="finder-pane">
+          {sortedFiles.length === 0 && !loading ? (
+            showTrash ? (
+              <div className="empty-state static">
+                <span className="ft-chip other lg">
+                  <IconTrash size={20} />
+                </span>
+                <h3>Trash is empty</h3>
+                <p>Deleted files stay here until you restore them or remove them permanently.</p>
+              </div>
+            ) : (
+              <div
+                className={`empty-state ${dragging ? 'dragging' : ''}`}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <span className="ft-chip folder lg">
+                  <IconUpload size={20} />
+                </span>
+                <h3>Drop files or folders here</h3>
+                <p>
+                  Or click to choose files. Up to {formatBytes(activeDrive.maxFileSize)} per Telegram message; larger
+                  files split automatically.
+                </p>
+              </div>
+            )
+          ) : viewMode === 'grid' ? (
+            <div className="finder-grid">
+              {sortedFiles.map((f) => {
+                const isSel = selectedIds.has(f.id);
+                const isImg = !f.isFolder && !f.trashed && getPreviewKind(f) === 'image';
+                return (
+                  <div
+                    key={f.id}
+                    className={`grid-item ${isSel ? 'selected' : ''}`}
+                    onClick={(e) => handleRowClick(f, e)}
+                    onDoubleClick={() => handleRowDoubleClick(f)}
+                  >
+                    <input
+                      type="checkbox"
+                      className="grid-item-check"
+                      checked={isSel}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => {
+                        setActiveEntry(f);
+                        toggleSelect(f.id);
+                      }}
+                      aria-label={`Select ${f.name}`}
+                    />
+                    <div className="grid-thumb-box">
                       {isImg ? (
                         <img
-                          className="finder-card-thumb"
                           src={api.downloadUrl(activeDrive.id, f.id, undefined, true)}
                           alt={f.name}
                           loading="lazy"
                         />
                       ) : (
-                        <div className="finder-card-icon">{fileIcon(f)}</div>
+                        <FileTypeBadge entry={f} size="lg" />
                       )}
-                      <div className="finder-card-name" title={f.name}>
-                        {search ? f.fullPath : f.name}
-                      </div>
-                      <div className="finder-card-meta">
-                        {f.isFolder ? 'Folder' : formatBytes(f.size)}
-                      </div>
                     </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="file-table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th style={{ width: 38 }}>
+                    <div className="grid-item-name" title={f.name}>
+                      {search ? f.fullPath : f.name}
+                    </div>
+                    <div className="grid-item-meta tabular">{f.isFolder ? 'Folder' : formatBytes(f.size)}</div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <table className="file-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 42 }}>
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={toggleSelectAll}
+                      aria-label="Select all items"
+                    />
+                  </th>
+                  <th>Name</th>
+                  <th style={{ width: 108 }}>Size</th>
+                  <th style={{ width: 176 }}>Modified</th>
+                  <th style={{ width: 148 }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedFiles.map((f) => {
+                  const isSel = selectedIds.has(f.id);
+                  return (
+                    <tr
+                      key={f.id}
+                      className={isSel ? 'selected' : ''}
+                      onClick={(e) => handleRowClick(f, e)}
+                      onDoubleClick={() => handleRowDoubleClick(f)}
+                    >
+                      <td onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
-                          checked={allSelected}
-                          onChange={toggleSelectAll}
-                          aria-label="Select all items"
+                          checked={isSel}
+                          onChange={() => {
+                            setActiveEntry(f);
+                            toggleSelect(f.id);
+                          }}
+                          aria-label={`Select ${f.name}`}
                         />
-                      </th>
-                      <th>Name</th>
-                      <th style={{ width: 100 }}>Size</th>
-                      <th style={{ width: 175 }}>Modified</th>
-                      <th style={{ width: 220 }}>Quick Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortedFiles.map((f) => {
-                      const isSel = selectedIds.has(f.id);
-                      return (
-                        <tr
-                          key={f.id}
-                          className={isSel ? 'finder-row-selected' : ''}
-                          onClick={(e) => handleRowClick(f, e)}
-                          onDoubleClick={() => handleRowDoubleClick(f)}
-                          style={{ cursor: 'pointer' }}
-                        >
-                          <td onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              checked={isSel}
-                              onChange={() => {
-                                setActiveEntry(f);
-                                toggleSelect(f.id);
-                              }}
-                              aria-label={`Select ${f.name}`}
-                            />
-                          </td>
-                          <td>
-                            {f.isFolder ? (
-                              <button
-                                className="file-name-btn"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  navigateToFolder(f.fullPath);
-                                  setSearch('');
-                                }}
-                              >
-                                <span>{fileIcon(f)}</span>
-                                <span>{f.name}</span>
-                              </button>
-                            ) : (
-                              <div className="file-name-cell">
-                                <span>{fileIcon(f)}</span>
-                                <span>{search ? f.fullPath : f.name}</span>
-                              </div>
-                            )}
-                          </td>
-                          <td className="muted">{f.isFolder ? 'Folder' : formatBytes(f.size)}</td>
-                          <td className="muted">{new Date(f.updatedAt).toLocaleString()}</td>
-                          <td onClick={(e) => e.stopPropagation()}>
-                            <div className="row" style={{ gap: 4 }}>
-                              {!f.trashed && (
-                                <>
-                                  {f.isFolder ? (
-                                    <a
-                                      className="action-link"
-                                      href={api.folderDownloadUrl(activeDrive.id, f.fullPath)}
-                                      title="Download folder as .zip"
-                                    >
-                                      ⬇ Zip
-                                    </a>
-                                  ) : (
-                                    <>
-                                      <button
-                                        className="ghost"
-                                        onClick={() => {
-                                          setActiveEntry(f);
-                                          setQuickLookOpen(true);
-                                        }}
-                                      >
-                                        Preview
-                                      </button>
-                                      <a className="action-link" href={api.downloadUrl(activeDrive.id, f.id)}>
-                                        Save
-                                      </a>
-                                    </>
-                                  )}
-                                  <button
-                                    className="ghost"
-                                    onClick={() => {
-                                      setRenameTarget(f);
-                                      setRenameValue(f.fullPath);
-                                    }}
-                                  >
-                                    Rename
-                                  </button>
-                                </>
-                              )}
-                              {f.trashed && (
-                                <button
-                                  className="secondary"
-                                  onClick={() =>
-                                    void api
-                                      .restoreFile(activeDrive.id, f.id)
-                                      .then(() => {
-                                        onNotify('ok', `Restored "${f.name}"`);
-                                        return loadFiles();
-                                      })
-                                      .catch((ex) => onNotify('err', ex instanceof Error ? ex.message : String(ex)))
-                                  }
-                                >
-                                  Restore
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Finder Preview & Inspector Pane */}
-          {inspectorOpen && (
-            <aside className="finder-inspector">
-              {!activeEntry ? (
-                <div className="col" style={{ gap: 8 }}>
-                  <strong>Preview &amp; Info</strong>
-                  <p className="muted" style={{ margin: 0 }}>
-                    Click any file or folder to preview it here, press <strong>Space</strong> for full Quick Look, or double-click a folder to open it.
-                  </p>
-                  <div className="muted" style={{ fontSize: '0.8rem' }}>
-                    Tips:
-                    <ul style={{ paddingLeft: 18, margin: '6px 0 0' }}>
-                      <li>Use checkboxes or <code>Ctrl/Cmd+A</code> for Select All</li>
-                      <li>Drop whole folders or click <strong>Upload Folder</strong></li>
-                      <li>Click <strong>Download Folder (.zip)</strong> to save a whole folder</li>
-                    </ul>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {fileIcon(activeEntry)} {activeEntry.name}
-                    </strong>
-                    {!activeEntry.isFolder && !activeEntry.trashed && (
-                      <button
-                        type="button"
-                        className="secondary"
-                        style={{ padding: '4px 9px', fontSize: '0.78rem' }}
-                        onClick={() => setQuickLookOpen(true)}
-                      >
-                        ⤢ Quick Look
-                      </button>
-                    )}
-                  </div>
-
-                  {!activeEntry.trashed && (
-                    <div className="preview-box">{renderPreviewContent(activeEntry, false)}</div>
-                  )}
-
-                  <div className="col" style={{ gap: 4, fontSize: '0.82rem' }}>
-                    <div className="muted">
-                      <strong>Path:</strong> /{activeEntry.fullPath}
-                    </div>
-                    <div className="muted">
-                      <strong>Size:</strong> {activeEntry.isFolder ? 'Folder' : formatBytes(activeEntry.size)}
-                    </div>
-                    <div className="muted">
-                      <strong>Modified:</strong> {new Date(activeEntry.updatedAt).toLocaleString()}
-                    </div>
-                  </div>
-
-                  {!activeEntry.trashed ? (
-                    <div className="row" style={{ gap: 6 }}>
-                      {activeEntry.isFolder ? (
-                        <>
-                          <button type="button" onClick={() => navigateToFolder(activeEntry.fullPath)}>
-                            Open Folder
-                          </button>
-                          <a
-                            className="action-link"
-                            style={{ background: 'var(--surface-2)' }}
-                            href={api.folderDownloadUrl(activeDrive.id, activeEntry.fullPath)}
-                          >
-                            ⬇ Download .zip
-                          </a>
-                        </>
-                      ) : (
-                        <>
-                          <a
-                            className="action-link"
-                            style={{ background: 'var(--accent)', color: '#fff' }}
-                            href={api.downloadUrl(activeDrive.id, activeEntry.id)}
-                          >
-                            ⬇ Download
-                          </a>
+                      </td>
+                      <td>
+                        {f.isFolder ? (
                           <button
                             type="button"
-                            className="secondary"
-                            disabled={downloadingBatch}
-                            onClick={() => void handleSaveSingleFile(activeEntry, true)}
+                            className="file-cell-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigateToFolder(f.fullPath);
+                              setSearch('');
+                            }}
                           >
-                            💾 Save As...
+                            <FileTypeBadge entry={f} />
+                            <span className="file-cell-name">{f.name}</span>
                           </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => {
-                          setRenameTarget(activeEntry);
-                          setRenameValue(activeEntry.fullPath);
-                        }}
-                      >
-                        Rename
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        style={{ color: '#f87171' }}
-                        onClick={() =>
-                          void api
-                            .trashFile(activeDrive.id, activeEntry.id)
-                            .then(() => {
-                              onNotify('ok', `Moved "${activeEntry.name}" to Trash`);
-                              setActiveEntry(null);
-                              return loadFiles();
-                            })
-                            .catch((ex) => onNotify('err', ex instanceof Error ? ex.message : String(ex)))
-                        }
-                      >
-                        Trash
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="row" style={{ gap: 6 }}>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() =>
-                          void api
-                            .restoreFile(activeDrive.id, activeEntry.id)
-                            .then(() => {
-                              onNotify('ok', `Restored "${activeEntry.name}"`);
-                              setActiveEntry(null);
-                              return loadFiles();
-                            })
-                            .catch((ex) => onNotify('err', ex instanceof Error ? ex.message : String(ex)))
-                        }
-                      >
-                        Restore
-                      </button>
-                    </div>
-                  )}
-
-                  {!activeEntry.isFolder && versions.length > 0 && (
-                    <div className="col" style={{ gap: 8, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-                      <strong style={{ fontSize: '0.88rem' }}>Version History ({versions.length})</strong>
-                      {backupFolders.length > 0 && (
-                        <div className="col" style={{ gap: 6 }}>
-                          <select value={restoreFolderId} onChange={(e) => setRestoreFolderId(e.target.value)}>
-                            {backupFolders.map((bf) => (
-                              <option key={bf.id} value={bf.id}>
-                                {bf.localPath}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            placeholder="Restore path in folder"
-                            value={restoreDest}
-                            onChange={(e) => setRestoreDest(e.target.value)}
-                          />
-                        </div>
-                      )}
-                      {versions.map((v) => (
-                        <div
-                          key={v.id}
-                          className="card"
-                          style={{ background: 'var(--surface-2)', margin: 0, padding: 10 }}
-                        >
-                          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                            <strong>v{v.versionNum}</strong>
-                            <span className={`badge ${v.encrypted ? 'ok' : ''}`}>
-                              {v.encrypted ? 'Encrypted' : 'Standard'}
-                            </span>
+                        ) : (
+                          <div className="file-cell">
+                            <FileTypeBadge entry={f} />
+                            <span className="file-cell-name">{search ? f.fullPath : f.name}</span>
                           </div>
-                          <div className="muted" style={{ fontSize: '0.78rem', marginBottom: 6 }}>
-                            {formatBytes(v.size)} • {new Date(v.createdAt).toLocaleString()}
-                          </div>
-                          <div className="row" style={{ gap: 6 }}>
-                            <a
-                              className="action-link"
-                              style={{ background: 'var(--surface)' }}
-                              href={api.downloadUrl(activeDrive.id, activeEntry.id, v.id)}
-                            >
-                              Download v{v.versionNum}
-                            </a>
-                            {backupFolders.length > 0 && (
+                        )}
+                      </td>
+                      <td className="muted tabular">{f.isFolder ? 'Folder' : formatBytes(f.size)}</td>
+                      <td className="muted tabular">{new Date(f.updatedAt).toLocaleString()}</td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <div className="row-actions">
+                          {!f.trashed ? (
+                            <>
+                              {f.isFolder ? (
+                                <a
+                                  className="btn ghost icon-btn"
+                                  href={api.folderDownloadUrl(activeDrive.id, f.fullPath)}
+                                  title="Download folder as zip"
+                                  aria-label={`Download ${f.name} as zip`}
+                                >
+                                  <IconDownload size={15} />
+                                </a>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="ghost icon-btn"
+                                    title="Quick Look"
+                                    aria-label={`Preview ${f.name}`}
+                                    onClick={() => {
+                                      setActiveEntry(f);
+                                      setQuickLookOpen(true);
+                                    }}
+                                  >
+                                    <IconEye size={15} />
+                                  </button>
+                                  <a
+                                    className="btn ghost icon-btn"
+                                    href={api.downloadUrl(activeDrive.id, f.id)}
+                                    title="Download"
+                                    aria-label={`Download ${f.name}`}
+                                  >
+                                    <IconDownload size={15} />
+                                  </a>
+                                </>
+                              )}
                               <button
-                                className="secondary"
-                                style={{ padding: '4px 8px', fontSize: '0.78rem' }}
-                                onClick={async () => {
-                                  try {
-                                    const r = await api.restoreVersionToFolder(restoreFolderId, v.id, restoreDest);
-                                    onNotify('ok', `Restored v${v.versionNum} to ${r.restoredPath}`);
-                                  } catch (ex) {
-                                    onNotify('err', ex instanceof Error ? ex.message : String(ex));
-                                  }
+                                type="button"
+                                className="ghost icon-btn"
+                                title="Rename"
+                                aria-label={`Rename ${f.name}`}
+                                onClick={() => {
+                                  setRenameTarget(f);
+                                  setRenameValue(f.fullPath);
                                 }}
                               >
-                                Restore to Folder
+                                <IconEdit size={15} />
                               </button>
-                            )}
-                          </div>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() =>
+                                void api
+                                  .restoreFile(activeDrive.id, f.id)
+                                  .then(() => {
+                                    onNotify('ok', `Restored "${f.name}"`);
+                                    return loadFiles();
+                                  })
+                                  .catch((ex) => onNotify('err', ex instanceof Error ? ex.message : String(ex)))
+                              }
+                            >
+                              <IconRestore size={14} />
+                              Restore
+                            </button>
+                          )}
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </aside>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
         </div>
-      )}
 
-      {/* Full-Screen Quick Look Modal */}
+        {/* Right Preview & Metadata Inspector */}
+        {inspectorOpen && (
+          <aside className="inspector" aria-label="File inspector">
+            {!activeEntry ? (
+              <div className="col" style={{ gap: 10 }}>
+                <div className="inspector-name">Inspector</div>
+                <p className="muted" style={{ margin: 0 }}>
+                  Select any file or folder to inspect its preview, metadata, and version history. Press{' '}
+                  <code>Space</code> for Quick Look.
+                </p>
+                <div className="sub-panel col" style={{ gap: 6, fontSize: 12.5 }}>
+                  <div style={{ fontWeight: 600 }}>Shortcuts</div>
+                  <div className="muted">
+                    <code>Cmd/Ctrl + A</code> to select all items
+                  </div>
+                  <div className="muted">
+                    <code>Space</code> to open or close Quick Look
+                  </div>
+                  <div className="muted">Drag folders directly into the list to upload trees</div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="inspector-head">
+                  <div className="row" style={{ gap: 8, minWidth: 0, flexWrap: 'nowrap' }}>
+                    <FileTypeBadge entry={activeEntry} />
+                    <span className="inspector-name" title={activeEntry.name}>
+                      {activeEntry.name}
+                    </span>
+                  </div>
+                  {!activeEntry.isFolder && !activeEntry.trashed && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      style={{ padding: '5px 9px', fontSize: 12 }}
+                      onClick={() => setQuickLookOpen(true)}
+                    >
+                      <IconExpand size={13} />
+                      Quick Look
+                    </button>
+                  )}
+                </div>
+
+                {!activeEntry.trashed && (
+                  <div className="preview-stage">{renderPreviewContent(activeEntry, false)}</div>
+                )}
+
+                <div className="meta-list">
+                  <div className="meta-row">
+                    <span className="meta-key">Path</span>
+                    <span className="meta-val mono" title={`/${activeEntry.fullPath}`}>
+                      /{activeEntry.fullPath}
+                    </span>
+                  </div>
+                  <div className="meta-row">
+                    <span className="meta-key">Size</span>
+                    <span className="meta-val tabular">
+                      {activeEntry.isFolder ? 'Folder' : formatBytes(activeEntry.size)}
+                    </span>
+                  </div>
+                  <div className="meta-row">
+                    <span className="meta-key">Modified</span>
+                    <span className="meta-val tabular">{new Date(activeEntry.updatedAt).toLocaleString()}</span>
+                  </div>
+                </div>
+
+                {!activeEntry.trashed ? (
+                  <div className="row" style={{ gap: 8 }}>
+                    {activeEntry.isFolder ? (
+                      <>
+                        <button type="button" onClick={() => navigateToFolder(activeEntry.fullPath)}>
+                          Open folder
+                        </button>
+                        <a
+                          className="btn secondary"
+                          href={api.folderDownloadUrl(activeDrive.id, activeEntry.fullPath)}
+                        >
+                          <IconDownload size={14} />
+                          Zip
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        <a className="btn" href={api.downloadUrl(activeDrive.id, activeEntry.id)}>
+                          <IconDownload size={14} />
+                          Download
+                        </a>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={downloadingBatch}
+                          onClick={() => void handleSaveSingleFile(activeEntry, true)}
+                        >
+                          <IconSave size={14} />
+                          Save as
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        setRenameTarget(activeEntry);
+                        setRenameValue(activeEntry.fullPath);
+                      }}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      className="danger-ghost"
+                      onClick={() =>
+                        void api
+                          .trashFile(activeDrive.id, activeEntry.id)
+                          .then(() => {
+                            onNotify('ok', `Moved "${activeEntry.name}" to Trash`);
+                            setActiveEntry(null);
+                            return loadFiles();
+                          })
+                          .catch((ex) => onNotify('err', ex instanceof Error ? ex.message : String(ex)))
+                      }
+                    >
+                      Trash
+                    </button>
+                  </div>
+                ) : (
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() =>
+                        void api
+                          .restoreFile(activeDrive.id, activeEntry.id)
+                          .then(() => {
+                            onNotify('ok', `Restored "${activeEntry.name}"`);
+                            setActiveEntry(null);
+                            return loadFiles();
+                          })
+                          .catch((ex) => onNotify('err', ex instanceof Error ? ex.message : String(ex)))
+                      }
+                    >
+                      <IconRestore size={14} />
+                      Restore file
+                    </button>
+                  </div>
+                )}
+
+                {!activeEntry.isFolder && versions.length > 0 && (
+                  <div className="col" style={{ gap: 8, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>Version history ({versions.length})</div>
+                    {backupFolders.length > 0 && (
+                      <div className="col" style={{ gap: 6 }}>
+                        <select value={restoreFolderId} onChange={(e) => setRestoreFolderId(e.target.value)}>
+                          {backupFolders.map((bf) => (
+                            <option key={bf.id} value={bf.id}>
+                              {bf.localPath}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Restore filename inside folder"
+                          value={restoreDest}
+                          onChange={(e) => setRestoreDest(e.target.value)}
+                        />
+                      </div>
+                    )}
+                    {versions.map((v) => (
+                      <div key={v.id} className="version-card">
+                        <div className="row" style={{ justifyContent: 'space-between' }}>
+                          <strong style={{ fontSize: 13 }}>v{v.versionNum}</strong>
+                          <span className={`badge ${v.encrypted ? 'ok' : ''}`}>
+                            {v.encrypted ? 'Encrypted' : 'Standard'}
+                          </span>
+                        </div>
+                        <div className="muted tabular" style={{ fontSize: 12 }}>
+                          {formatBytes(v.size)} — {new Date(v.createdAt).toLocaleString()}
+                        </div>
+                        <div className="row" style={{ gap: 6, marginTop: 2 }}>
+                          <a
+                            className="btn secondary"
+                            style={{ padding: '5px 9px', fontSize: 12 }}
+                            href={api.downloadUrl(activeDrive.id, activeEntry.id, v.id)}
+                          >
+                            <IconDownload size={13} />
+                            Download v{v.versionNum}
+                          </a>
+                          {backupFolders.length > 0 && (
+                            <button
+                              type="button"
+                              className="secondary"
+                              style={{ padding: '5px 9px', fontSize: 12 }}
+                              onClick={async () => {
+                                try {
+                                  const r = await api.restoreVersionToFolder(restoreFolderId, v.id, restoreDest);
+                                  onNotify('ok', `Restored v${v.versionNum} to ${r.restoredPath}`);
+                                } catch (ex) {
+                                  onNotify('err', ex instanceof Error ? ex.message : String(ex));
+                                }
+                              }}
+                            >
+                              Restore to folder
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* Quick Look Modal */}
       {quickLookOpen && activeEntry && (
         <div className="modal-backdrop" onClick={() => setQuickLookOpen(false)}>
           <div className="quicklook-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-              <div className="row" style={{ gap: 8 }}>
-                <strong>
-                  {fileIcon(activeEntry)} {activeEntry.name}
-                </strong>
-                <span className="muted">
-                  {activeEntry.isFolder ? 'Folder' : formatBytes(activeEntry.size)}
-                </span>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div className="row" style={{ gap: 10 }}>
+                <FileTypeBadge entry={activeEntry} />
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{activeEntry.name}</div>
+                  <div className="muted tabular" style={{ fontSize: 12 }}>
+                    {activeEntry.isFolder ? 'Folder' : formatBytes(activeEntry.size)}
+                  </div>
+                </div>
               </div>
-              <div className="row" style={{ gap: 8 }}>
+              <div className="row" style={{ gap: 6 }}>
                 <button
                   type="button"
                   className="secondary"
@@ -1360,7 +1464,7 @@ export const FileBrowser: React.FC<Props> = ({
                     }
                   }}
                 >
-                  ← Prev
+                  Previous
                 </button>
                 <button
                   type="button"
@@ -1374,28 +1478,31 @@ export const FileBrowser: React.FC<Props> = ({
                     }
                   }}
                 >
-                  Next →
+                  Next
                 </button>
                 {!activeEntry.isFolder && (
                   <>
-                    <a
-                      className="action-link"
-                      style={{ background: 'var(--accent)', color: '#fff' }}
-                      href={api.downloadUrl(activeDrive.id, activeEntry.id)}
-                    >
-                      ⬇ Download
+                    <a className="btn" href={api.downloadUrl(activeDrive.id, activeEntry.id)}>
+                      <IconDownload size={14} />
+                      Download
                     </a>
                     <button
                       type="button"
                       className="secondary"
                       onClick={() => void handleSaveSingleFile(activeEntry, true)}
                     >
-                      💾 Save As...
+                      <IconSave size={14} />
+                      Save as
                     </button>
                   </>
                 )}
-                <button type="button" className="ghost" onClick={() => setQuickLookOpen(false)}>
-                  ✕
+                <button
+                  type="button"
+                  className="ghost icon-btn"
+                  aria-label="Close Quick Look"
+                  onClick={() => setQuickLookOpen(false)}
+                >
+                  <IconX size={16} />
                 </button>
               </div>
             </div>
@@ -1404,13 +1511,18 @@ export const FileBrowser: React.FC<Props> = ({
         </div>
       )}
 
+      {/* New Folder Modal */}
       {folderModalOpen && (
         <div className="modal-backdrop" onClick={() => setFolderModalOpen(false)}>
-          <form className="modal col" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void handleCreateFolder(e)}>
-            <h3 style={{ margin: 0 }}>Create New Folder</h3>
-            <p className="muted" style={{ margin: 0 }}>
+          <form
+            className="modal-dialog"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleCreateFolder(e)}
+          >
+            <h3>Create new folder</h3>
+            <div className="muted">
               Location: <code>/{currentPath}</code>
-            </p>
+            </div>
             <input
               type="text"
               autoFocus
@@ -1423,16 +1535,21 @@ export const FileBrowser: React.FC<Props> = ({
               <button type="button" className="secondary" onClick={() => setFolderModalOpen(false)}>
                 Cancel
               </button>
-              <button type="submit">Create Folder</button>
+              <button type="submit">Create folder</button>
             </div>
           </form>
         </div>
       )}
 
+      {/* Rename Modal */}
       {renameTarget && (
         <div className="modal-backdrop" onClick={() => setRenameTarget(null)}>
-          <form className="modal col" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void handleRenameSubmit(e)}>
-            <h3 style={{ margin: 0 }}>Rename / Move</h3>
+          <form
+            className="modal-dialog"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleRenameSubmit(e)}
+          >
+            <h3>Rename or move</h3>
             <input
               type="text"
               autoFocus
@@ -1444,7 +1561,7 @@ export const FileBrowser: React.FC<Props> = ({
               <button type="button" className="secondary" onClick={() => setRenameTarget(null)}>
                 Cancel
               </button>
-              <button type="submit">Save</button>
+              <button type="submit">Save changes</button>
             </div>
           </form>
         </div>

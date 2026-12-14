@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, EnvConfigState, EnvSettings } from '../api';
+import { IconRefresh } from './Icons';
 
 interface EnvSettingsPanelProps {
   onNotify: (kind: 'ok' | 'err', text: string) => void;
@@ -49,35 +50,41 @@ export const EnvSettingsPanel: React.FC<EnvSettingsPanelProps> = ({ onNotify }) 
 
   if (!state || !form) {
     return (
-      <div className="card col">
-        <h2>Environment Configuration (.env)</h2>
+      <section className="panel col">
+        <h2 className="panel-title">Environment configuration</h2>
         <p className="muted" style={{ margin: 0 }}>
           Loading .env settings...
         </p>
-      </div>
+      </section>
     );
   }
 
   return (
-    <div className="card col">
-      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-          <h2 style={{ margin: 0 }}>Environment Configuration (.env)</h2>
-          <span className={`badge ${state.exists ? 'ok' : 'accent'}`}>
-            {state.exists ? 'Configured' : 'Using Defaults'}
-          </span>
+    <section className="panel col" style={{ gap: 14 }}>
+      <div className="panel-header" style={{ marginBottom: 0 }}>
+        <div>
+          <div className="row" style={{ gap: 8 }}>
+            <h2 className="panel-title">Environment configuration</h2>
+            <span className={`badge ${state.exists ? 'ok' : 'accent'}`}>
+              {state.exists ? 'Configured' : 'Using defaults'}
+            </span>
+          </div>
+          <p className="panel-subtitle">
+            File: <code>{state.path}</code> (also editable via <code>drive env edit</code> or <code>drive setup</code>)
+          </p>
         </div>
-        <div className="row" style={{ gap: 6 }}>
+
+        <div className="segmented" role="group" aria-label="Editor mode">
           <button
             type="button"
-            className={mode === 'form' ? '' : 'secondary'}
+            className={mode === 'form' ? 'active' : ''}
             onClick={() => setMode('form')}
           >
-            Form Editor
+            Form
           </button>
           <button
             type="button"
-            className={mode === 'raw' ? '' : 'secondary'}
+            className={mode === 'raw' ? 'active' : ''}
             onClick={() => setMode('raw')}
           >
             Raw .env
@@ -85,26 +92,19 @@ export const EnvSettingsPanel: React.FC<EnvSettingsPanelProps> = ({ onNotify }) 
         </div>
       </div>
 
-      <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-        File: <code>{state.path}</code> (also editable from terminal via <code>drive env edit</code>{' '}
-        or <code>drive setup</code>)
-      </p>
-
       {restartNotice && (
         <div className="warning">
-          <strong>Restart required:</strong> Changes were saved to <code>{state.path}</code>.
-          Restart TeleDrive for new ports or database settings to take effect.
+          <strong>Restart required:</strong> Changes were saved to <code>{state.path}</code>. Restart TeleDrive for new
+          ports or database settings to take effect.
         </div>
       )}
 
-      <form className="col" onSubmit={(e) => void handleSave(e)}>
+      <form className="col" style={{ gap: 14 }} onSubmit={(e) => void handleSave(e)}>
         {mode === 'form' ? (
           <>
-            <div className="row" style={{ gap: 12 }}>
-              <label className="col" style={{ flex: 1, gap: 4 }}>
-                <span className="muted" style={{ fontSize: '0.82rem' }}>
-                  Web UI Port (PORT)
-                </span>
+            <div className="form-grid-3">
+              <label className="field-label">
+                Web UI port (PORT)
                 <input
                   type="number"
                   min={1}
@@ -114,10 +114,8 @@ export const EnvSettingsPanel: React.FC<EnvSettingsPanelProps> = ({ onNotify }) 
                   required
                 />
               </label>
-              <label className="col" style={{ flex: 1, gap: 4 }}>
-                <span className="muted" style={{ fontSize: '0.82rem' }}>
-                  S3 Gateway Port (S3_PORT)
-                </span>
+              <label className="field-label">
+                S3 gateway port (S3_PORT)
                 <input
                   type="number"
                   min={1}
@@ -127,10 +125,8 @@ export const EnvSettingsPanel: React.FC<EnvSettingsPanelProps> = ({ onNotify }) 
                   required
                 />
               </label>
-              <label className="col" style={{ flex: 1, gap: 4 }}>
-                <span className="muted" style={{ fontSize: '0.82rem' }}>
-                  Database Driver (DB_TYPE)
-                </span>
+              <label className="field-label">
+                Database driver (DB_TYPE)
                 <select
                   value={form.dbType}
                   onChange={(e) => setForm({ ...form, dbType: e.target.value })}
@@ -142,11 +138,9 @@ export const EnvSettingsPanel: React.FC<EnvSettingsPanelProps> = ({ onNotify }) 
             </div>
 
             {form.dbType === 'pgsql' && (
-              <div className="col" style={{ gap: 10 }}>
-                <label className="col" style={{ gap: 4 }}>
-                  <span className="muted" style={{ fontSize: '0.82rem' }}>
-                    DATABASE_URL (optional — overrides individual host/user/db fields below)
-                  </span>
+              <div className="sub-panel col" style={{ gap: 12 }}>
+                <label className="field-label">
+                  DATABASE_URL (optional — overrides individual fields below)
                   <input
                     type="text"
                     placeholder="postgres://postgres:postgres@127.0.0.1:5432/teledrive?sslmode=disable"
@@ -155,31 +149,25 @@ export const EnvSettingsPanel: React.FC<EnvSettingsPanelProps> = ({ onNotify }) 
                   />
                 </label>
 
-                <div className="row" style={{ gap: 12 }}>
-                  <label className="col" style={{ flex: 2, gap: 4 }}>
-                    <span className="muted" style={{ fontSize: '0.82rem' }}>
-                      DB_HOST
-                    </span>
+                <div className="form-grid-3">
+                  <label className="field-label">
+                    DB_HOST
                     <input
                       type="text"
                       value={form.dbHost}
                       onChange={(e) => setForm({ ...form, dbHost: e.target.value })}
                     />
                   </label>
-                  <label className="col" style={{ flex: 1, gap: 4 }}>
-                    <span className="muted" style={{ fontSize: '0.82rem' }}>
-                      DB_PORT
-                    </span>
+                  <label className="field-label">
+                    DB_PORT
                     <input
                       type="text"
                       value={form.dbPort}
                       onChange={(e) => setForm({ ...form, dbPort: e.target.value })}
                     />
                   </label>
-                  <label className="col" style={{ flex: 1, gap: 4 }}>
-                    <span className="muted" style={{ fontSize: '0.82rem' }}>
-                      DB_SSLMODE
-                    </span>
+                  <label className="field-label">
+                    DB_SSLMODE
                     <input
                       type="text"
                       value={form.dbSslMode}
@@ -188,31 +176,25 @@ export const EnvSettingsPanel: React.FC<EnvSettingsPanelProps> = ({ onNotify }) 
                   </label>
                 </div>
 
-                <div className="row" style={{ gap: 12 }}>
-                  <label className="col" style={{ flex: 1, gap: 4 }}>
-                    <span className="muted" style={{ fontSize: '0.82rem' }}>
-                      DB_USER
-                    </span>
+                <div className="form-grid-3">
+                  <label className="field-label">
+                    DB_USER
                     <input
                       type="text"
                       value={form.dbUser}
                       onChange={(e) => setForm({ ...form, dbUser: e.target.value })}
                     />
                   </label>
-                  <label className="col" style={{ flex: 1, gap: 4 }}>
-                    <span className="muted" style={{ fontSize: '0.82rem' }}>
-                      DB_PASSWORD
-                    </span>
+                  <label className="field-label">
+                    DB_PASSWORD
                     <input
                       type="password"
                       value={form.dbPassword}
                       onChange={(e) => setForm({ ...form, dbPassword: e.target.value })}
                     />
                   </label>
-                  <label className="col" style={{ flex: 1, gap: 4 }}>
-                    <span className="muted" style={{ fontSize: '0.82rem' }}>
-                      DB_NAME
-                    </span>
+                  <label className="field-label">
+                    DB_NAME
                     <input
                       type="text"
                       value={form.dbName}
@@ -224,24 +206,19 @@ export const EnvSettingsPanel: React.FC<EnvSettingsPanelProps> = ({ onNotify }) 
             )}
           </>
         ) : (
-          <label className="col" style={{ gap: 6 }}>
-            <span className="muted" style={{ fontSize: '0.82rem' }}>
-              Edit raw <code>.env</code> contents (custom variables are supported):
-            </span>
+          <label className="field-label">
+            Raw .env contents (custom variables are preserved)
             <textarea
               value={raw}
               onChange={(e) => setRaw(e.target.value)}
               rows={12}
               spellCheck={false}
+              className="mono"
               style={{
-                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                fontSize: '0.84rem',
+                fontSize: 12.5,
                 width: '100%',
-                padding: '10px 12px',
-                borderRadius: 8,
-                border: '1px solid var(--border, #2a3342)',
-                background: 'var(--bg-elevated, #0f141d)',
-                color: 'inherit',
+                background: 'var(--bg-code)',
+                color: 'var(--ink-code)',
                 resize: 'vertical',
               }}
             />
@@ -252,16 +229,12 @@ export const EnvSettingsPanel: React.FC<EnvSettingsPanelProps> = ({ onNotify }) 
           <button type="submit" disabled={saving}>
             {saving ? 'Saving...' : 'Save .env'}
           </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={saving}
-            onClick={() => void load()}
-          >
-            Reload from Disk
+          <button type="button" className="secondary" disabled={saving} onClick={() => void load()}>
+            <IconRefresh size={14} />
+            Reload from disk
           </button>
         </div>
       </form>
-    </div>
+    </section>
   );
 };
