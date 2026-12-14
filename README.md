@@ -59,8 +59,7 @@ Personal settings (`.env`), the SQLite database (`teledrive.sqlite`), and backup
 
 ### Updating Version (Step-by-Step)
 1. Check your installed version: `drive --version` (or `drive update --check`).
-2. Run `drive update` — TeleDrive downloads the matching installer/binary for your platform, verifies `SHA256SUMS.txt`, stops any running background instance gracefully, and upgrades while preserving `.env`, `teledrive.sqlite`, and your backups.
-3. If you use background sync, restart it with `drive service start` (or reboot).
+2. Run `drive update` — TeleDrive automatically downloads the matching installer/binary for your platform, verifies `SHA256SUMS.txt`, stops any running background instance gracefully, installs the upgrade (via `apt`, `.dmg`, silent Windows Setup, or binary swap), and restarts your background service while preserving `.env`, `teledrive.sqlite`, and backups.
 
 ### Removing / Uninstalling (Step-by-Step)
 1. Use the uninstall command from the table above (`sudo apt remove teledrive`, `Uninstall TeleDrive.command`, **Settings → Apps → TeleDrive → Uninstall**, or `drive uninstall`).

@@ -366,26 +366,13 @@ func runUpdate(args []string) error {
 	if assetURL == "" {
 		return fmt.Errorf("release %s does not contain expected asset %s", rel.TagName, assetName)
 	}
-
-	if !*yes && isInteractiveStdin() {
-		r := bufio.NewReader(os.Stdin)
-		ans, _ := promptLine(r, fmt.Sprintf("Download and update to %s using %s? (Y/n)", latest, assetName), "Y")
-		if strings.EqualFold(strings.TrimSpace(ans), "n") || strings.EqualFold(strings.TrimSpace(ans), "no") {
-			fmt.Println("Update cancelled.")
-			return nil
-		}
-	}
+	_ = yes // Kept for backward compatibility; `drive update` applies automatically.
 
 	tmpDir, err := os.MkdirTemp("", "teledrive-update-*")
 	if err != nil {
 		return err
 	}
-	keepTmp := false
-	defer func() {
-		if !keepTmp {
-			_ = os.RemoveAll(tmpDir)
-		}
-	}()
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	downloadPath := filepath.Join(tmpDir, assetName)
 	fmt.Printf("Downloading %s...\n", assetName)
@@ -404,39 +391,110 @@ func runUpdate(args []string) error {
 		fmt.Println("Verified SHA-256 checksum.")
 	}
 
-	_, _ = stopRunningInstance(dataDir, false)
+	wasRunning, _ := stopRunningInstance(dataDir, false)
 
 	switch kind {
 	case installDeb:
-		keepTmp = true
-		fmt.Printf("Downloaded verified package to %s\n", downloadPath)
-		fmt.Printf("Install the upgrade with:\n  sudo apt install %q\n", downloadPath)
-		fmt.Printf("Your settings, database, and backups in %s are preserved.\n", dataDir)
+		fmt.Printf("Installing %s automatically...\n", assetName)
+		aptCmd := exec.Command("sudo", "apt", "install", "-y", downloadPath)
+		aptCmd.Stdin = os.Stdin
+		aptCmd.Stdout = os.Stdout
+		aptCmd.Stderr = os.Stderr
+		if err := aptCmd.Run(); err != nil {
+			return fmt.Errorf("automatic apt install failed: %w", err)
+		}
+		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning)
+		fmt.Printf("Updated TeleDrive to %s! Your settings, database, and backups in %s are preserved.\n", latest, dataDir)
 		return nil
+
 	case installMacOSApp:
-		keepTmp = true
-		fmt.Printf("Opening %s...\nDrag TeleDrive.app to Applications to complete the upgrade.\n", downloadPath)
-		fmt.Printf("Your settings, database, and backups in %s are preserved.\n", dataDir)
-		return exec.Command("open", downloadPath).Start()
+		fmt.Printf("Installing %s to /Applications/TeleDrive.app...\n", assetName)
+		if err := upgradeMacOSDMG(downloadPath); err != nil {
+			return fmt.Errorf("automatic macOS upgrade failed: %w", err)
+		}
+		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning)
+		fmt.Printf("Updated TeleDrive to %s! Your settings, database, and backups in %s are preserved.\n", latest, dataDir)
+		return nil
+
 	case installWindowsSetup:
-		keepTmp = true
-		fmt.Printf("Launching Windows installer %s...\n", downloadPath)
-		fmt.Printf("Your settings, database, and backups in %s are preserved.\n", dataDir)
-		return exec.Command(downloadPath).Start()
+		fmt.Printf("Installing %s silently...\n", assetName)
+		cmd := exec.Command(downloadPath, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS")
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("automatic Windows upgrade failed: %w", err)
+		}
+		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning)
+		fmt.Printf("Updated TeleDrive to %s! Your settings, database, and backups in %s are preserved.\n", latest, dataDir)
+		return nil
+
 	default:
 		if runtime.GOOS == "windows" {
-			staged := execPath + ".new.exe"
-			if err := copyFileMode(downloadPath, staged, 0o755); err != nil {
+			oldPath := execPath + ".old"
+			_ = os.Remove(oldPath)
+			if err := os.Rename(execPath, oldPath); err != nil {
+				return fmt.Errorf("failed to stage old executable: %w", err)
+			}
+			if err := copyFileMode(downloadPath, execPath, 0o755); err != nil {
+				_ = os.Rename(oldPath, execPath)
 				return err
 			}
-			fmt.Printf("Staged updated binary at %s\nClose this terminal and replace %s with %s.\n", staged, execPath, staged)
-			return nil
+			_ = exec.Command("cmd", "/C", "ping 127.0.0.1 -n 2 >NUL & del /F /Q "+strconv.Quote(oldPath)).Start()
+		} else {
+			if err := replaceExecutable(execPath, downloadPath); err != nil {
+				return err
+			}
 		}
-		if err := replaceExecutable(execPath, downloadPath); err != nil {
-			return err
-		}
-		fmt.Printf("Updated %s to TeleDrive %s.\nYour settings, database, and backups in %s are preserved.\n", execPath, latest, dataDir)
+		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning)
+		fmt.Printf("Updated %s to TeleDrive %s! Your settings, database, and backups in %s are preserved.\n", execPath, latest, dataDir)
 		return nil
+	}
+}
+
+func upgradeMacOSDMG(dmgPath string) error {
+	mntDir, err := os.MkdirTemp("", "teledrive-dmg-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(mntDir)
+
+	if err := exec.Command("hdiutil", "attach", "-nobrowse", "-quiet", "-mountpoint", mntDir, dmgPath).Run(); err != nil {
+		return err
+	}
+	defer func() {
+		_ = exec.Command("hdiutil", "detach", "-quiet", mntDir).Run()
+	}()
+
+	srcApp := filepath.Join(mntDir, "TeleDrive.app")
+	dstApp := "/Applications/TeleDrive.app"
+	_ = os.RemoveAll(dstApp)
+	if err := exec.Command("ditto", srcApp, dstApp).Run(); err != nil {
+		return err
+	}
+	_ = exec.Command("xattr", "-rd", "com.apple.quarantine", dstApp).Run()
+	return nil
+}
+
+func restartAfterUpdate(dataDir, dataDirOverride string, wasRunning bool) {
+	switch runtime.GOOS {
+	case "linux":
+		if unitPath, err := linuxServiceUnitPath(); err == nil {
+			if _, err := os.Stat(unitPath); err == nil {
+				_ = exec.Command("systemctl", "--user", "restart", linuxServiceName).Run()
+				return
+			}
+		}
+	case "darwin":
+		if plistPath, err := macosPlistPath(); err == nil {
+			if _, err := os.Stat(plistPath); err == nil {
+				_ = exec.Command("launchctl", "unload", plistPath).Run()
+				_ = exec.Command("launchctl", "load", "-w", plistPath).Run()
+				return
+			}
+		}
+	}
+	if wasRunning {
+		_ = startBackgroundService(dataDir, dataDirOverride, false)
 	}
 }
 
