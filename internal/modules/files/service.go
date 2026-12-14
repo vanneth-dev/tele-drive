@@ -109,6 +109,18 @@ func (s *Service) ListByPrefix(driveID, prefix string) ([]FileEntry, error) {
 	return s.repo.ListAllActiveFilesByPrefix(driveID, prefix)
 }
 
+func (s *Service) ListByPrefixIncludingTrashed(driveID, prefix string) ([]FileEntry, error) {
+	return s.repo.ListAllFilesByPrefixIncludingTrashed(driveID, prefix)
+}
+
+func (s *Service) SyncFromRemote(ctx context.Context, driveID string) (int, error) {
+	d, err := s.driveSvc.GetByID(driveID)
+	if err != nil {
+		return 0, err
+	}
+	return s.RebuildFromRemote(ctx, d)
+}
+
 func (s *Service) ListVersions(driveID, fileID string) ([]FileVersion, error) {
 	return s.repo.ListVersions(driveID, fileID)
 }

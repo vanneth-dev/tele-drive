@@ -263,11 +263,21 @@ func migrate(db *DB) error {
 			id TEXT PRIMARY KEY,
 			drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
 			local_path TEXT NOT NULL UNIQUE,
+			remote_prefix TEXT NOT NULL DEFAULT '',
+			sync_mode TEXT NOT NULL DEFAULT 'bidirectional',
 			schedule_interval_sec INTEGER NOT NULL DEFAULT 300,
 			exclusions_json TEXT NOT NULL DEFAULT '[]',
 			enabled INTEGER NOT NULL DEFAULT 1,
 			last_sync_at TEXT NOT NULL DEFAULT '',
 			created_at TEXT NOT NULL
+		);`,
+		`CREATE TABLE IF NOT EXISTS backup_sync_state (
+			folder_id TEXT NOT NULL REFERENCES backup_folders(id) ON DELETE CASCADE,
+			rel_path TEXT NOT NULL,
+			last_hash TEXT NOT NULL,
+			last_version_id TEXT NOT NULL DEFAULT '',
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY (folder_id, rel_path)
 		);`,
 		`CREATE TABLE IF NOT EXISTS s3_keys (
 			access_key_id TEXT PRIMARY KEY,
@@ -295,11 +305,38 @@ func migrate(db *DB) error {
 			key TEXT PRIMARY KEY,
 			value TEXT NOT NULL
 		);`,
+		`CREATE TABLE IF NOT EXISTS agent_access_groups (
+			id TEXT PRIMARY KEY,
+			drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
+			name TEXT NOT NULL,
+			prefixes_json TEXT NOT NULL DEFAULT '[]',
+			file_filter TEXT NOT NULL DEFAULT 'all',
+			max_files INTEGER NOT NULL DEFAULT 50,
+			created_at TEXT NOT NULL
+		);`,
+		`CREATE TABLE IF NOT EXISTS agent_chat_messages (
+			id TEXT PRIMARY KEY,
+			group_id TEXT NOT NULL REFERENCES agent_access_groups(id) ON DELETE CASCADE,
+			agent_cli TEXT NOT NULL,
+			role TEXT NOT NULL,
+			content TEXT NOT NULL,
+			staged_files_json TEXT NOT NULL DEFAULT '[]',
+			created_at TEXT NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_agent_messages_group ON agent_chat_messages(group_id, created_at ASC);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := db.Exec(stmt); err != nil {
 			return fmt.Errorf("migration failed: %w", err)
 		}
+	}
+	// Idempotent column additions for existing databases upgraded to bidirectional sync.
+	alterStmts := []string{
+		`ALTER TABLE backup_folders ADD COLUMN remote_prefix TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE backup_folders ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'bidirectional'`,
+	}
+	for _, stmt := range alterStmts {
+		_, _ = db.Exec(stmt)
 	}
 	return nil
 }

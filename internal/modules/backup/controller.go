@@ -31,12 +31,14 @@ func (c *Controller) Update(ctx *gin.Context) {
 		ScheduleIntervalSec int      `json:"scheduleIntervalSec"`
 		Exclusions          []string `json:"exclusions"`
 		Enabled             bool     `json:"enabled"`
+		SyncMode            string   `json:"syncMode"`
+		RemotePrefix        string   `json:"remotePrefix"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 		return
 	}
-	folder, err := c.svc.UpdateConfig(ctx.Param("id"), req.ScheduleIntervalSec, req.Exclusions, req.Enabled)
+	folder, err := c.svc.UpdateConfig(ctx.Param("id"), req.ScheduleIntervalSec, req.Exclusions, req.Enabled, req.SyncMode, req.RemotePrefix)
 	if err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

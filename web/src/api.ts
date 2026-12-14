@@ -77,11 +77,23 @@ export interface BackupFolder {
   id: string;
   driveId: string;
   localPath: string;
+  remotePrefix: string;
+  syncMode: 'bidirectional' | 'backup';
   scheduleIntervalSec: number;
   exclusions: string[];
   enabled: boolean;
   lastSyncAt?: string;
   createdAt: string;
+}
+
+export interface BackupSyncResult {
+  folderId: string;
+  uploaded: number;
+  downloaded: number;
+  deleted: number;
+  conflicts: number;
+  skipped: number;
+  errors: number;
 }
 
 export interface S3Status {
@@ -100,6 +112,60 @@ export interface S3Key {
 
 export interface CreatedS3Key extends S3Key {
   secretAccessKey: string;
+}
+
+export interface EnvSettings {
+  port: number;
+  s3Port: number;
+  dbType: string;
+  databaseUrl: string;
+  dbHost: string;
+  dbPort: string;
+  dbUser: string;
+  dbPassword: string;
+  dbName: string;
+  dbSslMode: string;
+}
+
+export interface EnvConfigState {
+  path: string;
+  exists: boolean;
+  raw: string;
+  settings: EnvSettings;
+  restartRequired: boolean;
+}
+
+export interface DetectedCLI {
+  id: string;
+  name: string;
+  binaryPath?: string;
+  available: boolean;
+}
+
+export interface AgentAccessGroup {
+  id: string;
+  driveId: string;
+  name: string;
+  prefixes: string[];
+  fileFilter: 'all' | 'images' | 'docs';
+  maxFiles: number;
+  createdAt: string;
+}
+
+export interface AgentChatMessage {
+  id: string;
+  groupId: string;
+  agentCli: string;
+  role: 'user' | 'assistant';
+  content: string;
+  stagedFiles?: string[];
+  createdAt: string;
+}
+
+export interface AgentChatResult {
+  userMessage: AgentChatMessage;
+  assistantMessage: AgentChatMessage;
+  stagedFiles: string[];
 }
 
 let csrfTokenMem = '';
@@ -246,15 +312,22 @@ export const api = {
   },
 
   listBackupFolders: () => request<{ folders: BackupFolder[] }>('/api/backups/folders'),
-  updateBackupFolder: (id: string, scheduleIntervalSec: number, exclusions: string[], enabled: boolean) =>
+  updateBackupFolder: (
+    id: string,
+    scheduleIntervalSec: number,
+    exclusions: string[],
+    enabled: boolean,
+    syncMode: 'bidirectional' | 'backup' = 'bidirectional',
+    remotePrefix = ''
+  ) =>
     request<{ folder: BackupFolder }>(`/api/backups/folders/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ scheduleIntervalSec, exclusions, enabled }),
+      body: JSON.stringify({ scheduleIntervalSec, exclusions, enabled, syncMode, remotePrefix }),
     }),
   deleteBackupFolder: (id: string) =>
     request<{ deleted: boolean }>(`/api/backups/folders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   syncBackupFolder: (id: string) =>
-    request<{ result: { uploaded: number; skipped: number; errors: number } }>(
+    request<{ result: BackupSyncResult }>(
       `/api/backups/folders/${encodeURIComponent(id)}/sync`,
       { method: 'POST' }
     ),
@@ -272,6 +345,48 @@ export const api = {
     request<{ key: CreatedS3Key }>('/api/s3/keys', { method: 'POST', body: JSON.stringify({ label }) }),
   s3RevokeKey: (id: string) =>
     request<{ revoked: boolean }>(`/api/s3/keys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  getEnvConfig: () => request<EnvConfigState>('/api/settings/env'),
+  saveEnvStructured: (settings: EnvSettings) =>
+    request<EnvConfigState>('/api/settings/env', {
+      method: 'PUT',
+      body: JSON.stringify({ mode: 'structured', settings }),
+    }),
+  saveEnvRaw: (raw: string) =>
+    request<EnvConfigState>('/api/settings/env', {
+      method: 'PUT',
+      body: JSON.stringify({ mode: 'raw', raw }),
+    }),
+
+  listAgentCLIs: () => request<{ clis: DetectedCLI[] }>('/api/agents/clis'),
+  listAgentGroups: (driveId?: string) =>
+    request<{ groups: AgentAccessGroup[] }>(
+      driveId ? `/api/agents/groups?driveId=${encodeURIComponent(driveId)}` : '/api/agents/groups'
+    ),
+  createAgentGroup: (
+    driveId: string,
+    name: string,
+    prefixes: string[],
+    fileFilter: 'all' | 'images' | 'docs',
+    maxFiles: number
+  ) =>
+    request<{ group: AgentAccessGroup }>('/api/agents/groups', {
+      method: 'POST',
+      body: JSON.stringify({ driveId, name, prefixes, fileFilter, maxFiles }),
+    }),
+  deleteAgentGroup: (id: string) =>
+    request<{ deleted: boolean }>(`/api/agents/groups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  listAgentMessages: (groupId: string) =>
+    request<{ messages: AgentChatMessage[] }>(`/api/agents/groups/${encodeURIComponent(groupId)}/messages`),
+  clearAgentMessages: (groupId: string) =>
+    request<{ cleared: boolean }>(`/api/agents/groups/${encodeURIComponent(groupId)}/messages`, {
+      method: 'DELETE',
+    }),
+  sendAgentPrompt: (groupId: string, agentCli: string, prompt: string) =>
+    request<AgentChatResult>(`/api/agents/groups/${encodeURIComponent(groupId)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify({ agentCli, prompt }),
+    }),
 };
 
 export function formatBytes(bytes: number): string {

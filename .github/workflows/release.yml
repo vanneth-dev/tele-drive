@@ -43,16 +43,21 @@ jobs:
 
       - name: Build Release Binaries (CGO_ENABLED=0)
         run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [[ "${GITHUB_REF_NAME}" == v* ]] && [ "${GITHUB_REF_NAME#v}" != "${VERSION}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match VERSION file (${VERSION})" >&2
+            exit 1
+          fi
           mkdir -p dist
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/drive-macOS-Apple-Silicon ./cmd/drive
-          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/drive-macOS-Intel ./cmd/drive
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/drive-Windows-x64.exe ./cmd/drive
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/drive-Linux-x64 ./cmd/drive
+          LDFLAGS="-s -w -X localdrive.VersionOverride=${VERSION}"
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-macOS-Apple-Silicon ./cmd/drive
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-macOS-Intel ./cmd/drive
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-Windows-x64.exe ./cmd/drive
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/drive-Linux-x64 ./cmd/drive
 
       - name: Build Debian Package (.deb)
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="1.0.0"; fi
+          VERSION="$(tr -d '[:space:]' < VERSION)"
           PKG_DIR="build/teledrive_${VERSION}_amd64"
           mkdir -p "${PKG_DIR}/DEBIAN" "${PKG_DIR}/usr/bin" "${PKG_DIR}/usr/share/applications"
           cp dist/drive-Linux-x64 "${PKG_DIR}/usr/bin/drive"
@@ -68,11 +73,25 @@ jobs:
            Single-binary local cloud drive backed by a private Telegram channel
            with streaming age encryption, automatic folder backups, and an S3 gateway.
           EOF
+          cat > "${PKG_DIR}/DEBIAN/prerm" <<'EOF'
+          #!/bin/sh
+          set -e
+          if pgrep -x drive >/dev/null 2>&1; then
+            echo "Stopping running TeleDrive gracefully (active backups will pause safely and resume on next start)..."
+            pkill -TERM -x drive || true
+            for _ in 1 2 3 4 5; do
+              pgrep -x drive >/dev/null 2>&1 || break
+              sleep 1
+            done
+          fi
+          echo "Note: Personal settings (.env), SQLite database, and backups in ~/.local/share/TeleDrive are preserved."
+          EOF
+          chmod 0755 "${PKG_DIR}/DEBIAN/prerm"
           cat > "${PKG_DIR}/usr/share/applications/teledrive.desktop" <<EOF
           [Desktop Entry]
           Name=TeleDrive
           Comment=Local Telegram Drive and S3 Gateway
-          Exec=/usr/bin/drive serve --port 8765 --s3-port 9000
+          Exec=/usr/bin/drive serve
           Terminal=true
           Type=Application
           Categories=Utility;Network;
@@ -90,6 +109,9 @@ jobs:
     runs-on: macos-latest
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Download Binaries
         uses: actions/download-artifact@v4
         with:
@@ -98,8 +120,7 @@ jobs:
 
       - name: Package macOS .dmg Installers
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then VERSION="1.0.0"; fi
+          VERSION="$(tr -d '[:space:]' < VERSION)"
           mkdir -p dmg-out
 
           build_dmg() {
@@ -135,6 +156,21 @@ jobs:
           </dict>
           </plist>
           EOF
+            cat > "${STAGE}/Uninstall TeleDrive.command" <<'EOF'
+          #!/bin/bash
+          set -e
+          echo "Stopping TeleDrive gracefully (active backups will pause safely and resume on next start)..."
+          if [ -x "/Applications/TeleDrive.app/Contents/MacOS/TeleDrive" ]; then
+            "/Applications/TeleDrive.app/Contents/MacOS/TeleDrive" stop || true
+          fi
+          pkill -TERM -x TeleDrive 2>/dev/null || true
+          sleep 1
+          rm -rf "/Applications/TeleDrive.app"
+          rm -f "${HOME}/Library/LaunchAgents/dev.vanneth.teledrive.plist"
+          echo "TeleDrive.app removed."
+          echo "Your personal settings (.env), SQLite database, and backups in '${HOME}/Library/Application Support/TeleDrive' were preserved."
+          EOF
+            chmod +x "${STAGE}/Uninstall TeleDrive.command"
             ln -s /Applications "${STAGE}/Applications"
             hdiutil create -volname "TeleDrive (${LABEL})" -srcfolder "${STAGE}" -ov -format UDZO "dmg-out/TeleDrive-macOS-${LABEL}.dmg"
           }
@@ -153,6 +189,9 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Download Binaries
         uses: actions/download-artifact@v4
         with:
@@ -162,8 +201,7 @@ jobs:
       - name: Build Windows Setup Installer (.exe)
         shell: pwsh
         run: |
-          $version = "$env:GITHUB_REF_NAME" -replace '^v', ''
-          if ([string]::IsNullOrWhiteSpace($version) -or $version -eq 'main') { $version = '1.0.0' }
+          $version = (Get-Content -Raw VERSION).Trim()
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
             choco install innosetup -y --no-progress
             $env:PATH += ";C:\Program Files (x86)\Inno Setup 6"
@@ -177,6 +215,8 @@ jobs:
           DefaultDirName={localappdata}\Programs\TeleDrive
           DefaultGroupName=TeleDrive
           PrivilegesRequired=lowest
+          CloseApplications=yes
+          RestartApplications=no
           OutputDir=win-out
           OutputBaseFilename=TeleDrive-Windows-Setup
           Compression=lzma2
@@ -190,11 +230,14 @@ jobs:
           Source: "dist\drive-Windows-x64.exe"; DestDir: "{app}"; DestName: "drive.exe"; Flags: ignoreversion
 
           [Icons]
-          Name: "{autoprograms}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve --port 8765 --s3-port 9000"
-          Name: "{autodesktop}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve --port 8765 --s3-port 9000"; Tasks: desktopicon
+          Name: "{autoprograms}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve"
+          Name: "{autodesktop}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve"; Tasks: desktopicon
 
           [Run]
-          Filename: "{app}\drive.exe"; Parameters: "serve --port 8765 --s3-port 9000"; Description: "Launch TeleDrive"; Flags: nowait postinstall skipifsilent
+          Filename: "{app}\drive.exe"; Parameters: "serve"; Description: "Launch TeleDrive"; Flags: nowait postinstall skipifsilent
+
+          [UninstallRun]
+          Filename: "{app}\drive.exe"; Parameters: "stop --quiet"; Flags: runhidden; RunOnceId: "StopTeleDrive"
           "@ | Set-Content -Encoding UTF8 teledrive.iss
           iscc teledrive.iss
 

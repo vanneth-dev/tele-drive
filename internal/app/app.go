@@ -13,9 +13,11 @@ import (
 	"localdrive/internal/crypto"
 	"localdrive/internal/database"
 	"localdrive/internal/middleware"
+	"localdrive/internal/modules/agents"
 	"localdrive/internal/modules/auth"
 	"localdrive/internal/modules/backup"
 	"localdrive/internal/modules/drive"
+	"localdrive/internal/modules/envcfg"
 	"localdrive/internal/modules/files"
 	"localdrive/internal/modules/s3"
 	"localdrive/internal/modules/transfers"
@@ -24,13 +26,14 @@ import (
 )
 
 type Options struct {
-	DataDir  string
-	DBConfig *database.Config
-	Port     int
-	S3Port   int
-	Keyring  platform.Keyring
-	Telegram telegram.Adapter
-	WebFS    fs.FS
+	DataDir     string
+	DBConfig    *database.Config
+	Port        int
+	S3Port      int
+	Keyring     platform.Keyring
+	Telegram    telegram.Adapter
+	AgentRunner agents.CLIRunner
+	WebFS       fs.FS
 }
 
 type App struct {
@@ -44,6 +47,7 @@ type App struct {
 	TransferSvc *transfers.Service
 	BackupSvc   *backup.Service
 	S3Svc       *s3.Service
+	AgentsSvc   *agents.Service
 	Router      *gin.Engine
 }
 
@@ -83,6 +87,7 @@ func New(opts Options) (*App, error) {
 	transfersRepo := transfers.NewRepository()
 	backupRepo := backup.NewRepository(db)
 	s3Repo := s3.NewRepository(db)
+	agentsRepo := agents.NewRepository(db)
 
 	driveSvc := drive.NewService(driveRepo, tg, cryptoSvc)
 	_ = driveSvc.RegisterAllowedChannels()
@@ -92,6 +97,7 @@ func New(opts Options) (*App, error) {
 	authSvc := auth.NewService(authRepo, tg, driveSvc)
 	backupSvc := backup.NewService(backupRepo, filesSvc)
 	s3Svc := s3.NewService(s3Repo, driveSvc, filesSvc, kr, tempDir, opts.S3Port)
+	agentsSvc := agents.NewService(agentsRepo, filesSvc, opts.AgentRunner, opts.DataDir)
 
 	router := gin.New()
 	router.Use(gin.Recovery())
@@ -109,6 +115,8 @@ func New(opts Options) (*App, error) {
 	transfers.RegisterRoutes(protected, transfers.NewController(transferSvc))
 	backup.RegisterRoutes(protected, backup.NewController(backupSvc))
 	s3.RegisterAdminRoutes(protected, s3.NewController(s3Svc))
+	envcfg.RegisterRoutes(protected, envcfg.NewController(opts.DataDir))
+	agents.RegisterRoutes(protected, agents.NewController(agentsSvc))
 
 	if opts.WebFS != nil {
 		mountSPA(router, opts.WebFS)
@@ -125,6 +133,7 @@ func New(opts Options) (*App, error) {
 		TransferSvc: transferSvc,
 		BackupSvc:   backupSvc,
 		S3Svc:       s3Svc,
+		AgentsSvc:   agentsSvc,
 		Router:      router,
 	}, nil
 }

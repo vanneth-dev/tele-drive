@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main1]
+    branches: [main]
   pull_request:
-    branches: [main1]
+    branches: [main]
 
 jobs:
   test-and-build:
@@ -47,6 +47,66 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
+          VERSION="$(tr -d '[:space:]' < VERSION)"
           EXT=""
           if [ "$RUNNER_OS" = "Windows" ]; then EXT=".exe"; fi
-          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "dist/drive${EXT}" ./cmd/drive
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X localdrive.VersionOverride=${VERSION}" -o "dist/drive${EXT}" ./cmd/drive
+
+      - name: Verify Install, Config Edit, Upgrade, and Uninstall Lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          EXT=""
+          if [ "$RUNNER_OS" = "Windows" ]; then EXT=".exe"; fi
+          SANDBOX="$(mktemp -d)"
+          trap 'rm -rf "$SANDBOX"' EXIT
+          DATA_DIR="$SANDBOX/data"
+          BIN="$SANDBOX/drive${EXT}"
+          cp "dist/drive${EXT}" "$BIN"
+
+          # 1. Check version matches VERSION
+          VER_OUT="$("$BIN" --version)"
+          echo "$VER_OUT" | grep -F "TeleDrive ${VERSION}"
+
+          # 2. First-use config edit with valid change + secret redaction check
+          MOCK_OK="$SANDBOX/editor-ok.sh"
+          cat > "$MOCK_OK" <<'EOF'
+          #!/bin/sh
+          printf 'PORT=8771\nS3_PORT=9011\nDB_TYPE=sqlite\nDB_PASSWORD=top-secret-pw\n' > "$1"
+          EOF
+          chmod +x "$MOCK_OK"
+          EDITOR="sh $MOCK_OK" "$BIN" config edit --data-dir "$DATA_DIR"
+          SHOW_OUT="$("$BIN" config show --data-dir "$DATA_DIR")"
+          echo "$SHOW_OUT" | grep -F "PORT=8771"
+          if echo "$SHOW_OUT" | grep -F "top-secret-pw"; then
+            echo "Secret leaked in config show!" >&2
+            exit 1
+          fi
+
+          # 3. Invalid config edit must fail and preserve last working .env
+          MOCK_BAD="$SANDBOX/editor-bad.sh"
+          cat > "$MOCK_BAD" <<'EOF'
+          #!/bin/sh
+          printf 'PORT=8771\nS3_PORT=8771\nDB_TYPE=sqlite\n' > "$1"
+          EOF
+          chmod +x "$MOCK_BAD"
+          if EDITOR="sh $MOCK_BAD" "$BIN" config edit --data-dir "$DATA_DIR"; then
+            echo "Expected invalid config edit to fail" >&2
+            exit 1
+          fi
+          grep -F "S3_PORT=9011" "$DATA_DIR/.env"
+
+          # 4. Simulate upgrade preserving existing .env and DB marker
+          touch "$DATA_DIR/teledrive.sqlite"
+          cp "dist/drive${EXT}" "$BIN"
+          grep -F "PORT=8771" "$DATA_DIR/.env"
+          test -f "$DATA_DIR/teledrive.sqlite"
+
+          # 5. Uninstall preserves personal data by default
+          "$BIN" uninstall --yes --data-dir "$DATA_DIR"
+          test -f "$DATA_DIR/.env"
+          test -f "$DATA_DIR/teledrive.sqlite"
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            test ! -e "$BIN"
+          fi

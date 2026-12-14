@@ -15,6 +15,7 @@ import (
 
 	"localdrive/internal/app"
 	"localdrive/internal/database"
+	"localdrive/internal/envconfig"
 	"localdrive/internal/platform"
 	webassets "localdrive/web"
 )
@@ -29,13 +30,25 @@ func main() {
 }
 
 func run(args []string) error {
-	database.LoadDotEnv()
 	if len(args) == 0 {
 		return runServe(nil)
 	}
 	switch args[0] {
 	case "serve":
 		return runServe(args[1:])
+	case "stop":
+		return runStop(args[1:])
+	case "setup":
+		return runSetup(args[1:])
+	case "config", "env":
+		return runEnv(args[1:])
+	case "update":
+		return runUpdate(args[1:])
+	case "uninstall":
+		return runUninstall(args[1:])
+	case "version", "--version", "-v":
+		runVersion()
+		return nil
 	case "add-folder":
 		return runAddFolder(args[1:])
 	case "s3":
@@ -56,8 +69,14 @@ func printUsage() {
 	fmt.Println(`TeleDrive - Local Telegram Drive & S3 Gateway
 
 Usage:
-  drive [serve] [--port 8765] [--s3-port 9000] [--data-dir <dir>] [--no-browser]
-  drive add-folder <path> [--drive <drive-id>] [--data-dir <dir>]
+  drive [serve] [--port 8765] [--s3-port 9000] [--data-dir <dir>] [--no-browser] [--no-setup]
+  drive stop [--data-dir <dir>]
+  drive --version
+  drive update [--check] [--yes] [--data-dir <dir>]
+  drive uninstall [--yes] [--purge-data] [--data-dir <dir>]
+  drive setup [--data-dir <dir>]
+  drive config [edit|show|path|set KEY=VALUE] [--data-dir <dir>]
+  drive add-folder <path> [--remote <cloud-prefix>] [--mode bidirectional|backup] [--drive <drive-id>] [--data-dir <dir>]
   drive s3 create-key [--label <label>] [--data-dir <dir>]
   drive s3 list-keys [--data-dir <dir>]
   drive s3 revoke-key <access-key-id> [--data-dir <dir>]`)
@@ -75,10 +94,11 @@ func resolveDataDir(override string) (string, error) {
 
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	port := fs.Int("port", 8765, "Loopback HTTP port for the web UI")
-	s3Port := fs.Int("s3-port", 9000, "Loopback HTTP port for the S3 gateway")
+	port := fs.Int("port", 0, "Loopback HTTP port for the web UI (default from PORT in .env or 8765)")
+	s3Port := fs.Int("s3-port", 0, "Loopback HTTP port for the S3 gateway (default from S3_PORT in .env or 9000)")
 	dataDirFlag := fs.String("data-dir", "", "Override application data directory")
 	noBrowser := fs.Bool("no-browser", false, "Do not open browser automatically")
+	noSetup := fs.Bool("no-setup", false, "Skip interactive first-run .env prompt")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -87,14 +107,30 @@ func runServe(args []string) error {
 	if err != nil {
 		return err
 	}
+	if !*noSetup {
+		if err := maybePromptFirstRunEnv(dataDir); err != nil {
+			return err
+		}
+	}
+	loadAppEnv(dataDir)
+
+	resolvedPort := *port
+	if resolvedPort == 0 {
+		resolvedPort = envconfig.EnvInt("PORT", envconfig.DefaultPort)
+	}
+	resolvedS3Port := *s3Port
+	if resolvedS3Port == 0 {
+		resolvedS3Port = envconfig.EnvInt("S3_PORT", envconfig.DefaultS3Port)
+	}
+
 	webFS, err := webassets.DistFS()
 	if err != nil {
 		return err
 	}
 
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", resolvedPort))
 	if err != nil {
-		return fmt.Errorf("failed to bind 127.0.0.1:%d: %w", *port, err)
+		return fmt.Errorf("failed to bind 127.0.0.1:%d: %w (tip: run `drive env set PORT=8766` or `drive setup`)", resolvedPort, err)
 	}
 	actualPort := ln.Addr().(*net.TCPAddr).Port
 
@@ -103,7 +139,7 @@ func runServe(args []string) error {
 		DataDir:  dataDir,
 		DBConfig: &dbCfg,
 		Port:     actualPort,
-		S3Port:   *s3Port,
+		S3Port:   resolvedS3Port,
 		WebFS:    webFS,
 	})
 	if err != nil {
@@ -111,6 +147,9 @@ func runServe(args []string) error {
 		return err
 	}
 	fmt.Printf("Database driver: %s\n", dbCfg.Type)
+
+	_ = writePIDFile(dataDir)
+	defer removePIDFile(dataDir)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -168,12 +207,14 @@ func runServe(args []string) error {
 func runAddFolder(args []string) error {
 	fs := flag.NewFlagSet("add-folder", flag.ContinueOnError)
 	driveID := fs.String("drive", "", "Target drive ID (defaults to primary drive)")
+	remotePrefix := fs.String("remote", "", "Cloud folder prefix to sync with (default: backups/<folder-name>)")
+	syncMode := fs.String("mode", "bidirectional", "Sync mode: bidirectional (PC <=> Cloud <=> PC) or backup (PC -> Cloud)")
 	dataDirFlag := fs.String("data-dir", "", "Override application data directory")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return errors.New("usage: drive add-folder <path> [--drive <drive-id>]")
+		return errors.New("usage: drive add-folder <path> [--remote <cloud-prefix>] [--mode bidirectional|backup] [--drive <drive-id>]")
 	}
 	folderPath := fs.Arg(0)
 
@@ -181,6 +222,7 @@ func runAddFolder(args []string) error {
 	if err != nil {
 		return err
 	}
+	loadAppEnv(dataDir)
 	dbCfg := database.ConfigFromEnv(filepath.Join(dataDir, "teledrive.sqlite"))
 	application, err := app.New(app.Options{DataDir: dataDir, DBConfig: &dbCfg})
 	if err != nil {
@@ -197,11 +239,12 @@ func runAddFolder(args []string) error {
 		targetDriveID = d.ID
 	}
 
-	folder, err := application.BackupSvc.ApproveFolder(targetDriveID, folderPath)
+	folder, err := application.BackupSvc.ApproveFolderWithOptions(targetDriveID, folderPath, *remotePrefix, *syncMode)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Approved backup folder:\n  ID:    %s\n  Drive: %s\n  Path:  %s\n", folder.ID, folder.DriveID, folder.LocalPath)
+	fmt.Printf("Approved sync folder:\n  ID:     %s\n  Drive:  %s\n  Local:  %s\n  Cloud:  %s\n  Mode:   %s\n",
+		folder.ID, folder.DriveID, folder.LocalPath, folder.RemotePrefix, folder.SyncMode)
 	return nil
 }
 
@@ -224,6 +267,7 @@ func runS3(args []string) error {
 		if err != nil {
 			return err
 		}
+		loadAppEnv(dataDir)
 		dbCfg := database.ConfigFromEnv(filepath.Join(dataDir, "teledrive.sqlite"))
 	application, err := app.New(app.Options{DataDir: dataDir, DBConfig: &dbCfg})
 		if err != nil {
@@ -251,6 +295,7 @@ func runS3(args []string) error {
 		if err != nil {
 			return err
 		}
+		loadAppEnv(dataDir)
 		dbCfg := database.ConfigFromEnv(filepath.Join(dataDir, "teledrive.sqlite"))
 	application, err := app.New(app.Options{DataDir: dataDir, DBConfig: &dbCfg})
 		if err != nil {
@@ -288,6 +333,7 @@ func runS3(args []string) error {
 		if err != nil {
 			return err
 		}
+		loadAppEnv(dataDir)
 		dbCfg := database.ConfigFromEnv(filepath.Join(dataDir, "teledrive.sqlite"))
 	application, err := app.New(app.Options{DataDir: dataDir, DBConfig: &dbCfg})
 		if err != nil {

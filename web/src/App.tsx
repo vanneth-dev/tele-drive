@@ -5,6 +5,8 @@ import { SetupWizard } from './components/SetupWizard';
 import { FileBrowser } from './components/FileBrowser';
 import { BackupPanel } from './components/BackupPanel';
 import { S3Panel } from './components/S3Panel';
+import { EnvSettingsPanel } from './components/EnvSettingsPanel';
+import { AgentChatPanel } from './components/AgentChatPanel';
 
 interface Toast {
   id: number;
@@ -200,6 +202,8 @@ export const App: React.FC = () => {
     ? 'Auto-Backup Folders'
     : location.pathname.startsWith('/s3')
     ? 'S3-Compatible Gateway'
+    : location.pathname.startsWith('/assistant')
+    ? 'Local AI Assistant'
     : location.pathname.startsWith('/settings')
     ? 'Settings'
     : 'My Files';
@@ -256,6 +260,9 @@ export const App: React.FC = () => {
           </NavLink>
           <NavLink to="/s3" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             🪣 S3 Gateway
+          </NavLink>
+          <NavLink to="/assistant" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            🤖 AI Assistant
           </NavLink>
           <NavLink to="/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             ⚙️ Settings
@@ -321,21 +328,28 @@ export const App: React.FC = () => {
             <Route path="/backups" element={<BackupPanel />} />
             <Route path="/s3" element={<S3Panel />} />
             <Route
+              path="/assistant"
+              element={<AgentChatPanel activeDrive={activeDrive} onNotify={notify} />}
+            />
+            <Route
               path="/settings"
               element={
-                <div className="card col">
-                  <h2>Service &amp; Session Settings</h2>
-                  <div className="notice">{status.sessionNotice}</div>
-                  <p className="muted" style={{ margin: 0 }}>
-                    <strong>Stopping TeleDrive ({status.os}):</strong> {status.stopGuide}
-                  </p>
-                  <p className="muted" style={{ margin: 0 }}>
-                    Closing this browser tab keeps active backups and the S3 gateway running in the background.
-                  </p>
-                  <div>
-                    <button className="danger" onClick={() => void handleDisconnect()}>
-                      Disconnect Telegram &amp; Wipe Local Credentials
-                    </button>
+                <div className="col" style={{ gap: 16 }}>
+                  <EnvSettingsPanel onNotify={notify} />
+                  <div className="card col">
+                    <h2>Service &amp; Session Settings</h2>
+                    <div className="notice">{status.sessionNotice}</div>
+                    <p className="muted" style={{ margin: 0 }}>
+                      <strong>Stopping TeleDrive ({status.os}):</strong> {status.stopGuide}
+                    </p>
+                    <p className="muted" style={{ margin: 0 }}>
+                      Closing this browser tab keeps active backups and the S3 gateway running in the background.
+                    </p>
+                    <div>
+                      <button className="danger" onClick={() => void handleDisconnect()}>
+                        Disconnect Telegram &amp; Wipe Local Credentials
+                      </button>
+                    </div>
                   </div>
                 </div>
               }

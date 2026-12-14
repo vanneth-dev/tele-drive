@@ -372,15 +372,15 @@
         <section class="hero">
           <h1>Private cloud storage, stored in Telegram.</h1>
           <p>
-            One local binary with a web file browser, streaming age encryption, automatic folder backups,
-            and an S3-compatible gateway for your projects. Runs with SQLite by default or PostgreSQL via .env.
+            One local binary with a web file browser, streaming age encryption, two-way PC ⇔ Cloud ⇔ PC folder sync,
+            an S3-compatible gateway, and read-only Access Groups for your local AI CLIs (agy, codex, claude, gemini).
           </p>
           <div class="hero-actions">
             <a class="primary-btn" id="hero-download" href="https://github.com/vanneth-dev/tele-drive/releases/latest">
               Download TeleDrive
             </a>
             <a class="secondary-link" href="#downloads">All platforms</a>
-            <span class="release-meta" id="release-version">Latest release</span>
+            <span class="release-meta" id="release-version">v1.0.0</span>
           </div>
         </section>
 
@@ -397,7 +397,7 @@
             </div>
             <pre id="cmd-output">xattr -d com.apple.quarantine ./drive-macOS-Apple-Silicon 2&gt;/dev/null || true
 chmod +x ./drive-macOS-Apple-Silicon
-./drive-macOS-Apple-Silicon serve --port 8765 --s3-port 9000</pre>
+./drive-macOS-Apple-Silicon serve</pre>
           </div>
         </section>
 
@@ -458,6 +458,20 @@ chmod +x ./drive-macOS-Apple-Silicon
               </p>
             </div>
             <div class="cap">
+              <h3>Two-way PC ⇔ Cloud ⇔ PC sync</h3>
+              <p>
+                Link folders across machines with <code>drive add-folder &lt;path&gt; --remote backups/work</code>.
+                Edits and deletes sync safely with conflict copies and full version history.
+              </p>
+            </div>
+            <div class="cap">
+              <h3>Local AI Agent Access Groups</h3>
+              <p>
+                Create read-only Access Groups for specific Drive folders or photos, then chat directly with
+                your locally installed <code>agy</code>, <code>codex</code>, <code>claude</code>, or <code>gemini</code> CLI.
+              </p>
+            </div>
+            <div class="cap">
               <h3>S3 gateway for your apps</h3>
               <p>
                 Connect Next.js, Go, Python, Laravel, AWS CLI, or rclone to 127.0.0.1:9000 using standard
@@ -465,17 +479,17 @@ chmod +x ./drive-macOS-Apple-Silicon
               </p>
             </div>
             <div class="cap">
-              <h3>Automatic folder backups</h3>
+              <h3>Easy .env config &amp; updates</h3>
               <p>
-                Approve local folders from the CLI, watch changes in the background, keep version history,
-                and restore any version to a new path.
+                Edit your canonical <code>.env</code> with validation via <code>drive config edit</code> or Web Settings,
+                and upgrade cleanly with <code>drive update</code> while preserving your database and backups.
               </p>
             </div>
             <div class="cap">
-              <h3>Zero runtime dependencies</h3>
+              <h3>Clean uninstall, data preserved</h3>
               <p>
-                The web interface is embedded inside a single binary. Browse and search offline with SQLite,
-                or switch to PostgreSQL in .env whenever you need it.
+                Remove TeleDrive anytime via <code>drive uninstall</code>, <code>apt remove</code>, Windows Apps,
+                or the macOS uninstaller — your settings and SQLite database stay safe by default.
               </p>
             </div>
           </div>
@@ -494,9 +508,9 @@ chmod +x ./drive-macOS-Apple-Silicon
 
     <script>
       const commands = {
-        mac: "xattr -d com.apple.quarantine ./drive-macOS-Apple-Silicon 2>/dev/null || true\nchmod +x ./drive-macOS-Apple-Silicon\n./drive-macOS-Apple-Silicon serve --port 8765 --s3-port 9000",
-        win: ".\\drive-Windows-x64.exe serve --port 8765 --s3-port 9000",
-        linux: "sudo apt install ./TeleDrive-Ubuntu-Debian.deb\ndrive serve --port 8765 --s3-port 9000",
+        mac: "xattr -d com.apple.quarantine ./drive-macOS-Apple-Silicon 2>/dev/null || true\nchmod +x ./drive-macOS-Apple-Silicon\n./drive-macOS-Apple-Silicon serve",
+        win: ".\\drive-Windows-x64.exe serve",
+        linux: "sudo apt install ./TeleDrive-Ubuntu-Debian.deb\ndrive serve",
       };
 
       const cmdOutput = document.getElementById("cmd-output");

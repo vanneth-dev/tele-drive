@@ -118,6 +118,19 @@ func (r *Repository) ListAllActiveFilesByPrefix(driveID, prefix string) ([]FileE
 	return r.scanFiles(rows)
 }
 
+func (r *Repository) ListAllFilesByPrefixIncludingTrashed(driveID, prefix string) ([]FileEntry, error) {
+	rows, err := r.db.Query(
+		`SELECT id, drive_id, parent_path, name, full_path, is_folder, size, hash, mime_type, current_version_id, trashed, trashed_at, created_at, updated_at
+		 FROM files WHERE drive_id = ? AND is_folder = 0 AND full_path LIKE ? ORDER BY full_path ASC`,
+		driveID, escapeLike(prefix)+"%",
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return r.scanFiles(rows)
+}
+
 func (r *Repository) Search(driveID, query string) ([]FileEntry, error) {
 	like := "%" + escapeLike(strings.ToLower(query)) + "%"
 	rows, err := r.db.Query(
