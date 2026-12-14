@@ -263,6 +263,8 @@ jobs:
           echo "Your personal settings (.env), SQLite database, and backups in '${HOME}/Library/Application Support/TeleDrive' were preserved."
           EOF
             chmod +x "${STAGE}/Uninstall TeleDrive.command"
+            # Ad-hoc sign the .app bundle so macOS Apple Silicon has a valid Mach-O & Info.plist seal
+            codesign --force --deep --sign - "${APP}"
             ln -s /Applications "${STAGE}/Applications"
             hdiutil create -volname "TeleDrive (${LABEL})" -srcfolder "${STAGE}" -ov -format UDZO -imagekey zlib-level=6 "dmg-out/TeleDrive-macOS-${LABEL}.dmg"
           }

@@ -399,9 +399,11 @@
               </div>
               <button class="copy-btn" id="copy-cmd" type="button">Copy command</button>
             </div>
-            <pre id="cmd-output">xattr -d com.apple.quarantine ./drive-macOS-Apple-Silicon 2&gt;/dev/null || true
-chmod +x ./drive-macOS-Apple-Silicon
-./drive-macOS-Apple-Silicon serve</pre>
+            <pre id="cmd-output"># After dragging TeleDrive.app to /Applications (fixes macOS Gatekeeper):
+xattr -cr /Applications/TeleDrive.app
+codesign --force --deep --sign - /Applications/TeleDrive.app
+sudo ln -sf /Applications/TeleDrive.app/Contents/MacOS/TeleDrive /usr/local/bin/drive
+open /Applications/TeleDrive.app</pre>
           </div>
         </section>
 
@@ -553,7 +555,7 @@ chmod +x ./drive-macOS-Apple-Silicon
 
     <script>
       const commands = {
-        mac: "xattr -d com.apple.quarantine ./drive-macOS-Apple-Silicon 2>/dev/null || true\nchmod +x ./drive-macOS-Apple-Silicon\n./drive-macOS-Apple-Silicon serve",
+        mac: "# After dragging TeleDrive.app to /Applications (fixes macOS Gatekeeper):\nxattr -cr /Applications/TeleDrive.app\ncodesign --force --deep --sign - /Applications/TeleDrive.app\nsudo ln -sf /Applications/TeleDrive.app/Contents/MacOS/TeleDrive /usr/local/bin/drive\nopen /Applications/TeleDrive.app",
         win: ".\\drive-Windows-x64.exe serve",
         linux: "sudo apt install ./TeleDrive-Ubuntu-Debian.deb\ndrive serve",
       };

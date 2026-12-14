@@ -19,6 +19,33 @@ Download the installer (`TeleDrive-*`) or standalone binary (`drive-*`) for your
 - **Windows 11:** `TeleDrive-Windows-Setup.exe` (Setup wizard with optional background auto-start) or `drive-Windows-x64.exe` (CLI)
 - **Ubuntu / Debian:** `TeleDrive-Ubuntu-Debian.deb` (`sudo apt install ./TeleDrive-Ubuntu-Debian.deb`) or `drive-Linux-x64` (CLI)
 
+### macOS First-Run (Gatekeeper & `drive` CLI)
+
+Because TeleDrive is not notarized with a paid Apple Developer ID, macOS may show *"TeleDrive is damaged and can't be opened"* after downloading the `.dmg`. After dragging `TeleDrive.app` to `/Applications` (or to install directly from `~/Downloads`), run:
+
+```bash
+# Clear quarantine, ad-hoc sign, and open TeleDrive.app
+xattr -cr /Applications/TeleDrive.app
+codesign --force --deep --sign - /Applications/TeleDrive.app
+open /Applications/TeleDrive.app
+
+# Optional: link the `drive` CLI command to TeleDrive.app so both stay in sync
+sudo ln -sf /Applications/TeleDrive.app/Contents/MacOS/TeleDrive /usr/local/bin/drive
+```
+
+Or install directly from the `.dmg` in `~/Downloads` in one step:
+
+```bash
+hdiutil attach ~/Downloads/TeleDrive-macOS-Apple-Silicon.dmg -nobrowse -mountpoint /tmp/td-dmg && \
+rm -rf /Applications/TeleDrive.app && \
+cp -R /tmp/td-dmg/TeleDrive.app /Applications/ && \
+hdiutil detach /tmp/td-dmg && \
+xattr -cr /Applications/TeleDrive.app && \
+codesign --force --deep --sign - /Applications/TeleDrive.app && \
+sudo ln -sf /Applications/TeleDrive.app/Contents/MacOS/TeleDrive /usr/local/bin/drive && \
+open /Applications/TeleDrive.app
+```
+
 ## Run in Background (Auto-Sync on Drop)
 
 To keep `backups/shared` syncing automatically whenever you drop a file or folder into your local folder (even after reboot, with no terminal window needed):
