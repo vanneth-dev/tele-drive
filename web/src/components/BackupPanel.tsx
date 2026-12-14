@@ -55,32 +55,38 @@ export const BackupPanel: React.FC = () => {
   };
 
   return (
-    <div className="page-stack">
-      <section className="panel col" style={{ gap: 14 }}>
-        <div>
-          <h2 className="panel-title">Automatic folder sync and backups</h2>
-          <p className="panel-subtitle">
-            Approve a local folder on each computer with the same <code>--remote</code> cloud folder to keep machines in
-            two-way sync.
-          </p>
+    <div className="page-full">
+      <section className="panel" style={{ padding: '12px 16px' }}>
+        <div className="row" style={{ justifyContent: 'space-between', gap: 12 }}>
+          <div>
+            <h2 className="panel-title">Automatic folder sync and backups</h2>
+            <p className="panel-subtitle">
+              Approve a local folder on each computer with the same <code>--remote</code> cloud folder to keep machines
+              in sync.
+            </p>
+          </div>
+          <code style={{ padding: '6px 10px', fontSize: 12 }}>
+            drive add-folder --remote backups/shared /path/to/folder
+          </code>
         </div>
+      </section>
 
-        <pre>drive add-folder --remote backups/shared /path/to/your/folder</pre>
+      {err && <div className="error-box">{err}</div>}
+      {msg && <div className="notice">{msg}</div>}
 
-        {err && <div className="error-box">{err}</div>}
-        {msg && <div className="notice">{msg}</div>}
-
-        {folders.length === 0 ? (
-          <div className="sub-panel">
+      {folders.length === 0 ? (
+        <section className="panel" style={{ flex: 1, display: 'grid', placeItems: 'center' }}>
+          <div style={{ textAlign: 'center', maxWidth: 420 }}>
             <div style={{ fontWeight: 600, marginBottom: 4 }}>No approved sync folders yet</div>
             <div className="muted">
-              Run <code>drive add-folder &lt;path&gt;</code> in your terminal, then reload this page.
+              Run <code>drive add-folder &lt;path&gt;</code> in your terminal, then refresh this page.
             </div>
           </div>
-        ) : (
-          <div className="col" style={{ gap: 14 }}>
-            {folders.map((f) => (
-              <div key={f.id} className="sub-panel col" style={{ gap: 14 }}>
+        </section>
+      ) : (
+        <div className="auto-grid-2">
+          {folders.map((f) => (
+            <div key={f.id} className="panel col" style={{ gap: 12 }}>
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <div className="row" style={{ gap: 10 }}>
                     <span className="ft-chip folder">
@@ -220,10 +226,9 @@ export const BackupPanel: React.FC = () => {
                   </div>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
-      </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

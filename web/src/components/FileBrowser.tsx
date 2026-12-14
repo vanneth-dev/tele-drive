@@ -686,12 +686,17 @@ export const FileBrowser: React.FC<Props> = ({
     }
     if (kind === 'pdf') {
       return modalMode ? (
-        <iframe src={inlineSrc} title={entry.name} />
+        <iframe
+          className="pdf-frame-full"
+          src={`${inlineSrc}#view=FitH`}
+          title={entry.name}
+        />
       ) : (
-        <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: 14 }}>
-          <FileTypeBadge entry={entry} size="lg" />
-          <span className="muted">PDF document. Open Quick Look to read inline.</span>
-        </div>
+        <iframe
+          className="pdf-frame-inline"
+          src={`${inlineSrc}#toolbar=0&navpanes=0&view=FitH`}
+          title={entry.name}
+        />
       );
     }
     if (kind === 'text') {
@@ -786,28 +791,72 @@ export const FileBrowser: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Primary Action Toolbar */}
+      {/* Compact Single Toolbar: Back + Breadcrumbs + Search + Actions */}
       <div className="finder-bar">
-        <div className="finder-bar-group">
+        <div className="finder-bar-group" style={{ minWidth: 0 }}>
           {!showTrash && (
-            <button
-              type="button"
-              className="secondary icon-btn"
-              onClick={goParentFolder}
-              disabled={!currentPath}
-              title="Up one folder"
-              aria-label="Up one folder"
-            >
-              <IconArrowLeft size={15} />
-            </button>
+            <>
+              <button
+                type="button"
+                className="ghost icon-btn"
+                onClick={goParentFolder}
+                disabled={!currentPath}
+                title="Up one folder"
+                aria-label="Up one folder"
+              >
+                <IconArrowLeft size={15} />
+              </button>
+              <nav className="breadcrumbs" aria-label="Folder path">
+                <button
+                  type="button"
+                  className={`crumb-btn ${currentPath === '' ? 'current' : ''}`}
+                  onClick={() => navigateToFolder('')}
+                >
+                  <IconHome size={14} />
+                  Home
+                </button>
+                {currentPath
+                  .split('/')
+                  .filter(Boolean)
+                  .map((seg, idx, arr) => {
+                    const target = arr.slice(0, idx + 1).join('/');
+                    const isLast = idx === arr.length - 1;
+                    return (
+                      <React.Fragment key={target}>
+                        <span className="crumb-sep">
+                          <IconChevronRight size={12} />
+                        </span>
+                        <button
+                          type="button"
+                          className={`crumb-btn ${isLast ? 'current' : ''}`}
+                          onClick={() => navigateToFolder(target)}
+                        >
+                          {seg}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+              </nav>
+            </>
           )}
+          {showTrash && (
+            <span className="muted">Select items to restore or delete permanently</span>
+          )}
+          {sortedFiles.length > 0 && (
+            <span className="muted tabular" style={{ marginLeft: 4 }}>
+              ({sortedFiles.length})
+            </span>
+          )}
+        </div>
+
+        <div className="finder-bar-group">
           <div className="search-field">
             <span className="search-field-icon">
-              <IconSearch size={14} />
+              <IconSearch size={13} />
             </span>
             <input
               type="text"
-              placeholder={showTrash ? 'Filter trash...' : 'Search files and folders...'}
+              placeholder={showTrash ? 'Filter trash...' : 'Search...'}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -819,18 +868,18 @@ export const FileBrowser: React.FC<Props> = ({
               className={viewMode === 'list' ? 'active' : ''}
               onClick={() => setViewMode('list')}
               title="List view"
+              aria-label="List view"
             >
               <IconList size={14} />
-              List
             </button>
             <button
               type="button"
               className={viewMode === 'grid' ? 'active' : ''}
               onClick={() => setViewMode('grid')}
               title="Grid view"
+              aria-label="Grid view"
             >
               <IconGrid size={14} />
-              Grid
             </button>
           </div>
 
@@ -845,32 +894,35 @@ export const FileBrowser: React.FC<Props> = ({
           >
             <option value="name:asc">Name (A–Z)</option>
             <option value="name:desc">Name (Z–A)</option>
-            <option value="date:desc">Newest first</option>
-            <option value="date:asc">Oldest first</option>
-            <option value="size:desc">Largest first</option>
+            <option value="date:desc">Newest</option>
+            <option value="date:asc">Oldest</option>
+            <option value="size:desc">Largest</option>
           </select>
-        </div>
 
-        <div className="finder-bar-group">
           {!showTrash && (
             <>
               <button type="button" className="secondary" onClick={() => setFolderModalOpen(true)}>
-                <IconFolderPlus size={15} />
-                New folder
+                <IconFolderPlus size={14} />
+                Folder
               </button>
-              <button type="button" className="secondary" onClick={() => folderInputRef.current?.click()}>
+              <button
+                type="button"
+                className="secondary icon-btn"
+                onClick={() => folderInputRef.current?.click()}
+                title="Upload folder"
+                aria-label="Upload folder"
+              >
                 <IconFolderUp size={15} />
-                Upload folder
               </button>
               {files.length > 0 && (
                 <button
                   type="button"
-                  className="secondary"
+                  className="secondary icon-btn"
                   onClick={handleDownloadCurrentFolder}
-                  title="Download this folder as a zip archive"
+                  title="Download this folder as zip"
+                  aria-label="Download folder as zip"
                 >
                   <IconDownload size={15} />
-                  Zip folder
                 </button>
               )}
             </>
@@ -882,7 +934,7 @@ export const FileBrowser: React.FC<Props> = ({
             title="Sync index from Telegram channel"
             aria-label="Sync index from Telegram channel"
           >
-            <IconRefresh size={15} />
+            <IconRefresh size={14} />
           </button>
           <button
             type="button"
@@ -891,59 +943,9 @@ export const FileBrowser: React.FC<Props> = ({
             title={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
             aria-label="Toggle inspector pane"
           >
-            <IconPanelRight size={15} />
+            <IconPanelRight size={14} />
           </button>
         </div>
-      </div>
-
-      {/* Breadcrumbs & Count Subbar */}
-      <div className="finder-subbar">
-        {!showTrash ? (
-          <nav className="breadcrumbs" aria-label="Folder path">
-            <button
-              type="button"
-              className={`crumb-btn ${currentPath === '' ? 'current' : ''}`}
-              onClick={() => navigateToFolder('')}
-            >
-              <IconHome size={14} />
-              Home
-            </button>
-            {currentPath
-              .split('/')
-              .filter(Boolean)
-              .map((seg, idx, arr) => {
-                const target = arr.slice(0, idx + 1).join('/');
-                const isLast = idx === arr.length - 1;
-                return (
-                  <React.Fragment key={target}>
-                    <span className="crumb-sep">
-                      <IconChevronRight size={13} />
-                    </span>
-                    <button
-                      type="button"
-                      className={`crumb-btn ${isLast ? 'current' : ''}`}
-                      onClick={() => navigateToFolder(target)}
-                    >
-                      {seg}
-                    </button>
-                  </React.Fragment>
-                );
-              })}
-          </nav>
-        ) : (
-          <span className="muted">Select items below to restore or permanently delete them.</span>
-        )}
-
-        {sortedFiles.length > 0 && (
-          <div className="row" style={{ gap: 10 }}>
-            <span className="muted tabular">
-              {sortedFiles.length} item{sortedFiles.length === 1 ? '' : 's'}
-            </span>
-            <button type="button" className="ghost" onClick={toggleSelectAll}>
-              {allSelected ? 'Deselect all' : 'Select all'}
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Multi-Select Batch Bar */}
@@ -1482,6 +1484,17 @@ export const FileBrowser: React.FC<Props> = ({
                 </button>
                 {!activeEntry.isFolder && (
                   <>
+                    {getPreviewKind(activeEntry) === 'pdf' && (
+                      <a
+                        className="btn secondary"
+                        href={api.downloadUrl(activeDrive.id, activeEntry.id, undefined, true)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <IconExpand size={13} />
+                        Open tab
+                      </a>
+                    )}
                     <a className="btn" href={api.downloadUrl(activeDrive.id, activeEntry.id)}>
                       <IconDownload size={14} />
                       Download

@@ -298,14 +298,11 @@ export const App: React.FC = () => {
         <div className="rail-brand">
           <div className="brand-mark">
             <div className="brand-emblem">
-              <IconLogo size={16} />
+              <IconLogo size={14} />
             </div>
             <span>TeleDrive</span>
           </div>
-          <span className="badge ok">
-            <span className="status-dot ok" />
-            Online
-          </span>
+          <span className="status-dot ok" title="Online" />
         </div>
 
         <button
@@ -321,75 +318,64 @@ export const App: React.FC = () => {
             }
           }}
         >
-          <IconUpload size={15} />
+          <IconUpload size={14} />
           Upload files
         </button>
 
         {drives.length > 0 && activeDrive && (
-          <div className="drive-switcher">
-            <div className="drive-select-wrap">
-              {activeDrive.encrypted ? <IconLock size={14} /> : <IconCloud size={14} />}
-              <select
-                value={activeDrive.id}
-                onChange={(e) => setActiveDriveId(e.target.value)}
-                aria-label="Active drive"
-              >
-                {drives.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="drive-meta">
-              <span>{activeDrive.encrypted ? 'age encrypted' : 'Standard drive'}</span>
-              <span className="tabular">{formatBytes(activeDrive.maxFileSize)} / msg</span>
-            </div>
+          <div className="drive-select-inline" title={`${activeDrive.encrypted ? 'age encrypted' : 'Standard drive'} • ${formatBytes(activeDrive.maxFileSize)} / msg`}>
+            {activeDrive.encrypted ? <IconLock size={13} /> : <IconCloud size={13} />}
+            <select
+              value={activeDrive.id}
+              onChange={(e) => setActiveDriveId(e.target.value)}
+              aria-label="Active drive"
+            >
+              {drives.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
           </div>
         )}
 
-        <nav className="nav-groups" aria-label="Main navigation">
-          <div className="nav-group">
-            <div className="nav-group-label">Storage</div>
-            <NavLink to="/files" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-              <IconFolder size={16} />
-              <span>My Files</span>
-            </NavLink>
-            <NavLink to="/trash" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-              <IconTrash size={16} />
-              <span>Trash</span>
-            </NavLink>
-          </div>
+        <nav className="nav-list" aria-label="Main navigation">
+          <NavLink to="/files" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <IconFolder size={15} />
+            <span>My Files</span>
+          </NavLink>
+          <NavLink to="/trash" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <IconTrash size={15} />
+            <span>Trash</span>
+          </NavLink>
 
-          <div className="nav-group">
-            <div className="nav-group-label">Sync &amp; Tools</div>
-            <NavLink to="/backups" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-              <IconRefresh size={16} />
-              <span>Auto-Backup</span>
-            </NavLink>
-            <NavLink to="/s3" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-              <IconDatabase size={16} />
-              <span>S3 Gateway</span>
-            </NavLink>
-            <NavLink to="/assistant" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-              <IconSparkles size={16} />
-              <span>AI Assistant</span>
-            </NavLink>
-          </div>
+          <div className="nav-divider" />
 
-          <div className="nav-group">
-            <div className="nav-group-label">System</div>
-            <NavLink to="/settings" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-              <IconSettings size={16} />
-              <span>Settings</span>
-            </NavLink>
-          </div>
+          <NavLink to="/backups" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <IconRefresh size={15} />
+            <span>Auto-Backup</span>
+          </NavLink>
+          <NavLink to="/s3" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <IconDatabase size={15} />
+            <span>S3 Gateway</span>
+          </NavLink>
+          <NavLink to="/assistant" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <IconSparkles size={15} />
+            <span>AI Assistant</span>
+          </NavLink>
+
+          <div className="nav-divider" />
+
+          <NavLink to="/settings" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <IconSettings size={15} />
+            <span>Settings</span>
+          </NavLink>
         </nav>
 
         <div className="rail-footer">
           <div className="rail-status">
-            <IconShield size={14} />
-            <span>Local loopback</span>
+            <IconShield size={13} />
+            <span>{activeDrive ? formatBytes(activeDrive.maxFileSize) : 'Local'}</span>
           </div>
           <button
             type="button"
@@ -398,7 +384,7 @@ export const App: React.FC = () => {
             title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
             aria-label="Toggle color theme"
           >
-            {theme === 'light' ? <IconMoon size={15} /> : <IconSun size={15} />}
+            {theme === 'light' ? <IconMoon size={14} /> : <IconSun size={14} />}
           </button>
         </div>
       </aside>
@@ -412,16 +398,15 @@ export const App: React.FC = () => {
               onClick={() => setRailOpen(true)}
               aria-label="Open navigation"
             >
-              <IconMenu size={18} />
+              <IconMenu size={17} />
             </button>
             <h1 className="topbar-title">{pageTitle}</h1>
           </div>
 
-          <div className="row">
+          <div className="row" style={{ gap: 6 }}>
             {activeDrive && (
-              <span className={`badge ${activeDrive.encrypted ? 'accent' : ''}`}>
-                {activeDrive.encrypted ? <IconLock size={12} /> : <IconCloud size={12} />}
-                {activeDrive.name}
+              <span className="muted" style={{ fontSize: 12 }}>
+                {activeDrive.encrypted ? 'Encrypted' : 'Standard'}
               </span>
             )}
           </div>
@@ -472,44 +457,46 @@ export const App: React.FC = () => {
             <Route
               path="/settings"
               element={
-                <div className="page-stack">
-                  <EnvSettingsPanel onNotify={notify} />
-                  <section className="panel col" style={{ gap: 14 }}>
-                    <div>
-                      <h2 className="panel-title">Service and session</h2>
-                      <p className="panel-subtitle">
-                        Closing this browser tab keeps active folder syncs and the S3 gateway running in the background.
-                      </p>
-                    </div>
-                    <div className="notice">{status.sessionNotice}</div>
-                    <div className="sub-panel">
-                      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                        Stopping TeleDrive ({status.os})
-                      </div>
-                      <div className="muted">{status.stopGuide}</div>
-                    </div>
-                    <div
-                      style={{
-                        paddingTop: 12,
-                        borderTop: '1px solid var(--border-subtle)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        flexWrap: 'wrap',
-                      }}
-                    >
+                <div className="page-full">
+                  <div className="split-2">
+                    <EnvSettingsPanel onNotify={notify} />
+                    <section className="panel col" style={{ gap: 12 }}>
                       <div>
-                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>Disconnect Telegram session</div>
-                        <div className="muted">
-                          Revokes this session and wipes local credentials from your OS Keyring.
-                        </div>
+                        <h2 className="panel-title">Service and session</h2>
+                        <p className="panel-subtitle">
+                          Closing this browser tab keeps active folder syncs and the S3 gateway running in the background.
+                        </p>
                       </div>
-                      <button type="button" className="danger" onClick={() => void handleDisconnect()}>
-                        Disconnect and wipe credentials
-                      </button>
-                    </div>
-                  </section>
+                      <div className="notice">{status.sessionNotice}</div>
+                      <div className="sub-panel">
+                        <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>
+                          Stopping TeleDrive ({status.os})
+                        </div>
+                        <div className="muted">{status.stopGuide}</div>
+                      </div>
+                      <div
+                        style={{
+                          paddingTop: 12,
+                          borderTop: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 600 }}>Disconnect Telegram session</div>
+                          <div className="muted">
+                            Revokes this session and wipes local credentials from your OS Keyring.
+                          </div>
+                        </div>
+                        <button type="button" className="danger" onClick={() => void handleDisconnect()}>
+                          Disconnect and wipe credentials
+                        </button>
+                      </div>
+                    </section>
+                  </div>
                 </div>
               }
             />

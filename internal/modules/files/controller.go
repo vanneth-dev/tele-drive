@@ -137,11 +137,18 @@ func (c *Controller) Download(ctx *gin.Context) {
 
 	filename := path.Base(entry.FullPath)
 	dispType := "attachment"
+	mimeType := entry.MimeType
 	if ctx.Query("inline") == "1" || ctx.Query("inline") == "true" {
 		dispType = "inline"
+		// Allow same-origin <iframe> embedding for inline PDF/document preview
+		ctx.Header("X-Frame-Options", "SAMEORIGIN")
+		ctx.Header("Content-Security-Policy", "frame-ancestors 'self'")
+		if (mimeType == "" || mimeType == "application/octet-stream") && strings.HasSuffix(strings.ToLower(filename), ".pdf") {
+			mimeType = "application/pdf"
+		}
 	}
 	ctx.Header("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, dispType, strings.ReplaceAll(filename, `"`, "")))
-	ctx.Header("Content-Type", entry.MimeType)
+	ctx.Header("Content-Type", mimeType)
 	ctx.Header("Accept-Ranges", "bytes")
 
 	rangeHeader := ctx.GetHeader("Range")

@@ -270,24 +270,21 @@ Tasks:
 4. Add a quick verification test or script that uploads a small test file to "${s3Prefix}/test.txt" in bucket "${bucket}", lists it, downloads it back, and verifies the bytes match.`;
 
   return (
-    <div className="page-stack">
+    <div className="page-full">
       {err && <div className="error-box">{err}</div>}
 
-      {/* Gateway Status */}
-      <section className="panel">
-        <div className="panel-header" style={{ marginBottom: 0 }}>
-          <div>
-            <div className="row" style={{ gap: 10 }}>
-              <h2 className="panel-title">S3-compatible gateway</h2>
-              <span className={`badge ${status?.running ? 'ok' : ''}`}>
-                <span className={`status-dot ${status?.running ? 'ok' : ''}`} />
-                {status?.running ? 'Running' : 'Stopped'}
-              </span>
-            </div>
-            <p className="panel-subtitle">
-              Endpoint <code>{endpoint}</code>, region <code>{region}</code>, bucket <code>{bucket}</code> (path-style,
-              AWS SigV4).
-            </p>
+      {/* Gateway Status Bar */}
+      <section className="panel" style={{ padding: '12px 16px' }}>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div className="row" style={{ gap: 10 }}>
+            <h2 className="panel-title">S3-compatible gateway</h2>
+            <span className={`badge ${status?.running ? 'ok' : ''}`}>
+              <span className={`status-dot ${status?.running ? 'ok' : ''}`} />
+              {status?.running ? 'Running' : 'Stopped'}
+            </span>
+            <span className="muted">
+              <code>{endpoint}</code> · <code>{region}</code> · bucket <code>{bucket}</code>
+            </span>
           </div>
           <button
             type="button"
@@ -299,197 +296,201 @@ Tasks:
         </div>
       </section>
 
-      {/* Access Keys */}
-      <section className="panel col" style={{ gap: 14 }}>
-        <div>
-          <h2 className="panel-title">Access keys</h2>
-          <p className="panel-subtitle">Secret keys are stored locally in your OS Keyring.</p>
-        </div>
+      {/* Full-Width 2-Column Split: Keys & Env (Left) + SDK & Agent Prompt (Right) */}
+      <div className="split-2">
+        <div className="col" style={{ gap: 12 }}>
+          {/* Access Keys */}
+          <section className="panel col" style={{ gap: 12 }}>
+            <div>
+              <h2 className="panel-title">Access keys</h2>
+              <p className="panel-subtitle">Secret keys are stored locally in your OS Keyring.</p>
+            </div>
 
-        <div className="row">
-          <input
-            type="text"
-            placeholder="Key label (e.g. nextjs-app, gin-api)"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            style={{ minWidth: 240 }}
-          />
-          <button type="button" onClick={() => void handleCreateKey()}>
-            Create access key
-          </button>
-        </div>
-
-        {createdKey && (
-          <div className="warning col" style={{ gap: 8 }}>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <strong>Save your secret access key now — it will not be shown again.</strong>
-              <button type="button" className="secondary" onClick={() => copyText('env-new', envSnippet)}>
-                {copiedId === 'env-new' ? <IconCheck size={14} /> : <IconCopy size={14} />}
-                {copiedId === 'env-new' ? 'Copied .env' : 'Copy .env'}
+            <div className="row">
+              <input
+                type="text"
+                placeholder="Key label (e.g. nextjs-app)"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                style={{ flex: 1, minWidth: 180 }}
+              />
+              <button type="button" onClick={() => void handleCreateKey()}>
+                Create key
               </button>
             </div>
-            <div className="mono" style={{ fontSize: 12.5 }}>
-              Access Key ID: <code>{createdKey.accessKeyId}</code>
-            </div>
-            <div className="mono" style={{ fontSize: 12.5 }}>
-              Secret Access Key: <code>{createdKey.secretAccessKey}</code>
-            </div>
-          </div>
-        )}
 
-        <div className="data-table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Access Key ID</th>
-                <th>Label</th>
-                <th>Status</th>
-                <th style={{ width: 110 }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {keys.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="muted">
-                    No S3 keys created yet. Create one above to connect your projects.
-                  </td>
-                </tr>
-              ) : (
-                keys.map((k) => (
-                  <tr key={k.accessKeyId}>
-                    <td>
-                      <code>{k.accessKeyId}</code>
-                    </td>
-                    <td>{k.label || '—'}</td>
-                    <td>
-                      <span className={`badge ${k.revokedAt ? 'warn' : 'ok'}`}>
-                        {k.revokedAt ? 'Revoked' : 'Active'}
-                      </span>
-                    </td>
-                    <td>
-                      {!k.revokedAt && (
-                        <button
-                          type="button"
-                          className="danger-ghost"
-                          onClick={() => void api.s3RevokeKey(k.accessKeyId).then(load)}
-                        >
-                          Revoke
-                        </button>
-                      )}
-                    </td>
+            {createdKey && (
+              <div className="warning col" style={{ gap: 6 }}>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <strong>Save your secret now — shown once.</strong>
+                  <button type="button" className="secondary" onClick={() => copyText('env-new', envSnippet)}>
+                    {copiedId === 'env-new' ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                    {copiedId === 'env-new' ? 'Copied' : 'Copy .env'}
+                  </button>
+                </div>
+                <div className="mono" style={{ fontSize: 12 }}>
+                  ID: <code>{createdKey.accessKeyId}</code>
+                </div>
+                <div className="mono" style={{ fontSize: 12 }}>
+                  Secret: <code>{createdKey.secretAccessKey}</code>
+                </div>
+              </div>
+            )}
+
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Access Key ID</th>
+                    <th>Label</th>
+                    <th>Status</th>
+                    <th style={{ width: 90 }}>Action</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                </thead>
+                <tbody>
+                  {keys.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="muted">
+                        No S3 keys yet. Create one above to connect your projects.
+                      </td>
+                    </tr>
+                  ) : (
+                    keys.map((k) => (
+                      <tr key={k.accessKeyId}>
+                        <td>
+                          <code>{k.accessKeyId}</code>
+                        </td>
+                        <td>{k.label || '—'}</td>
+                        <td>
+                          <span className={`badge ${k.revokedAt ? 'warn' : 'ok'}`}>
+                            {k.revokedAt ? 'Revoked' : 'Active'}
+                          </span>
+                        </td>
+                        <td>
+                          {!k.revokedAt && (
+                            <button
+                              type="button"
+                              className="danger-ghost"
+                              onClick={() => void api.s3RevokeKey(k.accessKeyId).then(load)}
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-      {/* Project Folder & SDK Integration */}
-      <section className="panel col" style={{ gap: 14 }}>
-        <div className="panel-header" style={{ marginBottom: 0 }}>
-          <div>
-            <h2 className="panel-title">Project folder and SDK integration</h2>
-            <p className="panel-subtitle">
-              Scope each app to its own prefix like <code>storage/buckets/my-app</code> so uploaded objects stay
-              organized in My Files.
-            </p>
-          </div>
-          <button type="button" className="secondary" onClick={() => copyText('env', envSnippet)}>
-            {copiedId === 'env' ? <IconCheck size={14} /> : <IconCopy size={14} />}
-            {copiedId === 'env' ? 'Copied .env' : 'Copy .env'}
-          </button>
-        </div>
-
-        <div className="row">
-          <span className="muted mono">storage/buckets/</span>
-          <input
-            type="text"
-            placeholder="my-app"
-            value={projectName}
-            onChange={(e) => setProjectName(e.target.value)}
-            style={{ width: 200 }}
-          />
-          <button type="button" className="secondary" onClick={() => void handleCreateProjectFolder()}>
-            <IconFolderPlus size={14} />
-            Create folder
-          </button>
-          <Link className="btn ghost" to={filesFolderUrl}>
-            Open {filesFolderUrl}
-          </Link>
-        </div>
-
-        {folderMsg && <div className="notice">{folderMsg}</div>}
-
-        <pre>{envSnippet}</pre>
-
-        <div className="tab-strip" role="tablist">
-          {(Object.keys(guides) as GuideTab[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={guideTab === id}
-              className={`tab-btn ${guideTab === id ? 'active' : ''}`}
-              onClick={() => setGuideTab(id)}
-            >
-              {guides[id].label}
-            </button>
-          ))}
-        </div>
-
-        {activeGuide.install && (
-          <div className="col" style={{ gap: 6 }}>
+          {/* Project Prefix & .env */}
+          <section className="panel col" style={{ gap: 12 }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <strong style={{ fontSize: 13 }}>Install SDK</strong>
-              <button
-                type="button"
-                className="secondary"
-                style={{ padding: '5px 9px', fontSize: 12 }}
-                onClick={() => copyText('install-' + guideTab, activeGuide.install!)}
-              >
-                {copiedId === 'install-' + guideTab ? <IconCheck size={13} /> : <IconCopy size={13} />}
-                {copiedId === 'install-' + guideTab ? 'Copied' : 'Copy'}
+              <div>
+                <h2 className="panel-title">Project folder &amp; .env</h2>
+                <p className="panel-subtitle">Isolate each app under its own prefix in My Files.</p>
+              </div>
+              <button type="button" className="secondary" onClick={() => copyText('env', envSnippet)}>
+                {copiedId === 'env' ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                {copiedId === 'env' ? 'Copied' : 'Copy .env'}
               </button>
             </div>
-            <pre>{activeGuide.install}</pre>
-          </div>
-        )}
 
-        <div className="col" style={{ gap: 6 }}>
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <strong style={{ fontSize: 13 }}>{activeGuide.label} example</strong>
-            <button
-              type="button"
-              className="secondary"
-              style={{ padding: '5px 9px', fontSize: 12 }}
-              onClick={() => copyText('code-' + guideTab, activeGuide.code)}
-            >
-              {copiedId === 'code-' + guideTab ? <IconCheck size={13} /> : <IconCopy size={13} />}
-              {copiedId === 'code-' + guideTab ? 'Copied' : 'Copy code'}
-            </button>
-          </div>
-          <pre>{activeGuide.code}</pre>
-        </div>
-      </section>
+            <div className="row">
+              <span className="muted mono">storage/buckets/</span>
+              <input
+                type="text"
+                placeholder="my-app"
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+                style={{ width: 160 }}
+              />
+              <button type="button" className="secondary" onClick={() => void handleCreateProjectFolder()}>
+                <IconFolderPlus size={14} />
+                Create
+              </button>
+              <Link className="btn ghost" to={filesFolderUrl}>
+                Open folder
+              </Link>
+            </div>
 
-      {/* AI Agent Prompt */}
-      <section className="panel col" style={{ gap: 14 }}>
-        <div className="panel-header" style={{ marginBottom: 0 }}>
-          <div>
-            <h2 className="panel-title">Prompt for coding agents</h2>
-            <p className="panel-subtitle">
-              Paste into Antigravity, Cursor, Claude Code, or Codex to wire TeleDrive S3 into another repository. The
-              secret key stays a placeholder for safety.
-            </p>
-          </div>
-          <button type="button" onClick={() => copyText('ai-prompt', aiAgentPrompt)}>
-            {copiedId === 'ai-prompt' ? <IconCheck size={14} /> : <IconSparkles size={14} />}
-            {copiedId === 'ai-prompt' ? 'Copied prompt' : 'Copy agent prompt'}
-          </button>
+            {folderMsg && <div className="notice">{folderMsg}</div>}
+            <pre>{envSnippet}</pre>
+          </section>
         </div>
-        <pre style={{ whiteSpace: 'pre-wrap' }}>{aiAgentPrompt}</pre>
-      </section>
+
+        <div className="col" style={{ gap: 12 }}>
+          {/* SDK Examples */}
+          <section className="panel col" style={{ gap: 12 }}>
+            <h2 className="panel-title">SDK integration</h2>
+            <div className="tab-strip" role="tablist">
+              {(Object.keys(guides) as GuideTab[]).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={guideTab === id}
+                  className={`tab-btn ${guideTab === id ? 'active' : ''}`}
+                  onClick={() => setGuideTab(id)}
+                >
+                  {guides[id].label}
+                </button>
+              ))}
+            </div>
+
+            {activeGuide.install && (
+              <div className="col" style={{ gap: 6 }}>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <strong style={{ fontSize: 12.5 }}>Install</strong>
+                  <button
+                    type="button"
+                    className="secondary"
+                    style={{ padding: '4px 8px', fontSize: 12 }}
+                    onClick={() => copyText('install-' + guideTab, activeGuide.install!)}
+                  >
+                    {copiedId === 'install-' + guideTab ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                    {copiedId === 'install-' + guideTab ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <pre>{activeGuide.install}</pre>
+              </div>
+            )}
+
+            <div className="col" style={{ gap: 6 }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong style={{ fontSize: 12.5 }}>{activeGuide.label}</strong>
+                <button
+                  type="button"
+                  className="secondary"
+                  style={{ padding: '4px 8px', fontSize: 12 }}
+                  onClick={() => copyText('code-' + guideTab, activeGuide.code)}
+                >
+                  {copiedId === 'code-' + guideTab ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                  {copiedId === 'code-' + guideTab ? 'Copied' : 'Copy code'}
+                </button>
+              </div>
+              <pre>{activeGuide.code}</pre>
+            </div>
+          </section>
+
+          {/* AI Agent Prompt */}
+          <section className="panel col" style={{ gap: 10 }}>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div>
+                <h2 className="panel-title">Prompt for coding agents</h2>
+                <p className="panel-subtitle">Paste into Cursor, Claude Code, Codex, or Antigravity.</p>
+              </div>
+              <button type="button" onClick={() => copyText('ai-prompt', aiAgentPrompt)}>
+                {copiedId === 'ai-prompt' ? <IconCheck size={13} /> : <IconSparkles size={13} />}
+                {copiedId === 'ai-prompt' ? 'Copied' : 'Copy prompt'}
+              </button>
+            </div>
+            <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflowY: 'auto' }}>{aiAgentPrompt}</pre>
+          </section>
+        </div>
+      </div>
     </div>
   );
 };
