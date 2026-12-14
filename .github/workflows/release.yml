@@ -85,9 +85,13 @@ jobs:
           set -euo pipefail
           VERSION="${{ steps.meta.outputs.version }}"
           PKG_DIR="build/teledrive_${VERSION}_amd64"
-          mkdir -p "${PKG_DIR}/DEBIAN" "${PKG_DIR}/usr/bin" "${PKG_DIR}/usr/share/applications"
+          mkdir -p "${PKG_DIR}/DEBIAN" "${PKG_DIR}/usr/bin" "${PKG_DIR}/usr/share/applications" \
+            "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps" \
+            "${PKG_DIR}/usr/share/icons/hicolor/scalable/apps"
           cp dist/drive-Linux-x64 "${PKG_DIR}/usr/bin/drive"
           chmod 0755 "${PKG_DIR}/usr/bin/drive"
+          cp assets/icons/teledrive-256.png "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps/teledrive.png"
+          cp assets/icons/teledrive.svg "${PKG_DIR}/usr/share/icons/hicolor/scalable/apps/teledrive.svg"
           cat > "${PKG_DIR}/DEBIAN/control" <<EOF
           Package: teledrive
           Version: ${VERSION}
@@ -121,6 +125,7 @@ jobs:
           Name=TeleDrive
           Comment=Local Telegram Drive and S3 Gateway
           Exec=/usr/bin/drive serve
+          Icon=teledrive
           Terminal=true
           Type=Application
           Categories=Utility;Network;
@@ -135,19 +140,23 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-      - name: Upload macOS Binaries Only
+      - name: Upload macOS Binaries & Icon
         uses: actions/upload-artifact@v4
         with:
           name: macos-binaries
-          path: dist/drive-macOS-*
+          path: |
+            dist/drive-macOS-*
+            assets/icons/teledrive.icns
           retention-days: 1
           compression-level: 0
 
-      - name: Upload Windows Binary Only
+      - name: Upload Windows Binary & Icon
         uses: actions/upload-artifact@v4
         with:
           name: windows-binary
-          path: dist/drive-Windows-x64.exe
+          path: |
+            dist/drive-Windows-x64.exe
+            assets/icons/teledrive.ico
           retention-days: 1
           compression-level: 0
 
@@ -196,13 +205,19 @@ jobs:
 
           build_dmg() {
             LABEL="$1"
-            BIN="dist/drive-macOS-${LABEL}"
+            BIN="dist/dist/drive-macOS-${LABEL}"
+            if [ ! -f "${BIN}" ]; then BIN="dist/drive-macOS-${LABEL}"; fi
+            ICNS="dist/assets/icons/teledrive.icns"
+            if [ ! -f "${ICNS}" ]; then ICNS="dist/teledrive.icns"; fi
             STAGE="stage-${LABEL}"
             APP="${STAGE}/TeleDrive.app"
             rm -rf "${STAGE}"
             mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
             cp "${BIN}" "${APP}/Contents/MacOS/TeleDrive"
             chmod +x "${APP}/Contents/MacOS/TeleDrive"
+            if [ -f "${ICNS}" ]; then
+              cp "${ICNS}" "${APP}/Contents/Resources/AppIcon.icns"
+            fi
             cat > "${APP}/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -220,6 +235,8 @@ jobs:
             <string>${VERSION}</string>
             <key>CFBundleExecutable</key>
             <string>TeleDrive</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
             <key>CFBundlePackageType</key>
             <string>APPL</string>
             <key>LSMinimumSystemVersion</key>
@@ -279,6 +296,8 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ needs.build-binaries.outputs.version }}"
+          $winExe = if (Test-Path "dist\dist\drive-Windows-x64.exe") { "dist\dist\drive-Windows-x64.exe" } else { "dist\drive-Windows-x64.exe" }
+          $winIco = if (Test-Path "dist\assets\icons\teledrive.ico") { "dist\assets\icons\teledrive.ico" } else { "dist\teledrive.ico" }
           $innoDir = "C:\Program Files (x86)\Inno Setup 6"
           if (Test-Path "$innoDir\ISCC.exe") {
             $env:PATH += ";$innoDir"
@@ -299,6 +318,8 @@ jobs:
           RestartApplications=no
           OutputDir=win-out
           OutputBaseFilename=TeleDrive-Windows-Setup
+          SetupIconFile=$winIco
+          UninstallDisplayIcon={app}\teledrive.ico
           Compression=lzma2/fast
           LZMANumBlockThreads=4
           SolidCompression=yes
@@ -309,14 +330,15 @@ jobs:
           Name: "autostart"; Description: "Run TeleDrive in the background on Windows sign-in (auto-sync folders)"; GroupDescription: "Background Sync:"
 
           [Files]
-          Source: "dist\drive-Windows-x64.exe"; DestDir: "{app}"; DestName: "drive.exe"; Flags: ignoreversion
+          Source: "$winExe"; DestDir: "{app}"; DestName: "drive.exe"; Flags: ignoreversion
+          Source: "$winIco"; DestDir: "{app}"; DestName: "teledrive.ico"; Flags: ignoreversion
 
           [Registry]
           Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "TeleDrive"; ValueData: """{app}\drive.exe"" serve --no-browser --no-setup"; Flags: uninsdeletevalue; Tasks: autostart
 
           [Icons]
-          Name: "{autoprograms}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve"
-          Name: "{autodesktop}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve"; Tasks: desktopicon
+          Name: "{autoprograms}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve"; IconFilename: "{app}\teledrive.ico"
+          Name: "{autodesktop}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve"; IconFilename: "{app}\teledrive.ico"; Tasks: desktopicon
 
           [Run]
           Filename: "{app}\drive.exe"; Parameters: "serve"; Description: "Launch TeleDrive"; Flags: nowait postinstall skipifsilent

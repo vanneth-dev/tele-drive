@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" fill="none">
+  <defs>
+    <!-- Deep Signal Teal squircle background gradient -->
+    <linearGradient id="td-bg" x1="120" y1="80" x2="904" y2="944" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#148F86" />
+      <stop offset="52%" stop-color="#0F766E" />
+      <stop offset="100%" stop-color="#084C47" />
+    </linearGradient>
+
+    <!-- Subtle top rim light for tactile depth -->
+    <linearGradient id="td-rim" x1="512" y1="64" x2="512" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4" stop-opacity="0.38" />
+      <stop offset="28%" stop-color="#5EEAD4" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#042B28" stop-opacity="0.45" />
+    </linearGradient>
+
+    <!-- Soft ivory upper wing -->
+    <linearGradient id="td-wing-top" x1="250" y1="260" x2="770" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E6F4F2" />
+    </linearGradient>
+
+    <!-- Mint-teal prism fold (vault signal core) -->
+    <linearGradient id="td-wing-mid" x1="340" y1="470" x2="760" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#99F6E4" />
+      <stop offset="100%" stop-color="#5EEAD4" />
+    </linearGradient>
+
+    <!-- Lower storage drive layer -->
+    <linearGradient id="td-drive" x1="250" y1="650" x2="770" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#14B8A6" stop-opacity="0.72" />
+    </linearGradient>
+
+    <!-- Subtle drop shadow for emblem -->
+    <filter id="td-shadow" x="150" y="180" width="730" height="700" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#042623" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <!-- macOS / iOS / Cross-Platform Squircle Container (with standard 64px outer margin) -->
+  <rect x="64" y="64" width="896" height="896" rx="212" fill="url(#td-bg)" />
+  <rect x="68" y="68" width="888" height="888" rx="208" stroke="url(#td-rim)" stroke-width="8" />
+
+  <!-- Unique TeleDrive Emblem: Faceted Paper-Plane Prism + Vault Drive Base -->
+  <g filter="url(#td-shadow)">
+    <!-- Vault Drive Base Layer (stacked storage platter beneath the plane) -->
+    <g transform="translate(0, 38)">
+      <path
+        d="M276 664C276 644.118 292.118 628 312 628H712C731.882 628 748 644.118 748 664V712C748 742.928 722.928 768 692 768H332C301.072 768 276 742.928 276 712V664Z"
+        fill="#063B37"
+        fill-opacity="0.65"
+      />
+      <path
+        d="M292 670C292 654.536 304.536 642 320 642H704C719.464 642 732 654.536 732 670V704C732 728.301 712.301 748 688 748H336C311.699 748 292 728.301 292 704V670Z"
+        fill="url(#td-drive)"
+      />
+      <!-- Drive Vault Status Indicator Pill & Lock Dot -->
+      <rect x="348" y="685" width="156" height="20" rx="10" fill="#063B37" fill-opacity="0.45" />
+      <circle cx="664" cy="695" r="14" fill="#F4F5F2" />
+    </g>
+
+    <!-- Paper-Plane Prism (lifted slightly for crisp separation from drive platter) -->
+    <g transform="translate(0, -18)">
+      <!-- Paper-Plane Prism Upper Wing -->
+      <path
+        d="M236 420.5C216.2 412.2 217.5 383.6 238 377.1L746.4 216.5C767.4 209.9 787.2 229.6 780.7 250.7L660.2 639.8C653.8 660.5 626.8 665.6 613.2 648.7L496 503L236 420.5Z"
+        fill="url(#td-wing-top)"
+      />
+
+      <!-- Center Vault Fold (creates crisp 3D depth) -->
+      <path
+        d="M768.5 227.5L496 503L442 612.5C435.5 625.6 416.2 622.6 413.9 608.1L392 470L768.5 227.5Z"
+        fill="#0B5E58"
+        fill-opacity="0.34"
+      />
+
+      <!-- Right Faceted Mint-Teal Wing -->
+      <path
+        d="M770 227L496 503L613.2 648.7C626.8 665.6 653.8 660.5 660.2 639.8L780.7 250.7C784.6 238.1 778.7 229.6 770 227Z"
+        fill="url(#td-wing-mid)"
+      />
+    </g>
+  </g>
+</svg>
