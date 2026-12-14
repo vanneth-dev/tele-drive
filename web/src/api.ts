@@ -283,9 +283,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ path }),
     }),
-  uploadFile: (driveId: string, parentPath: string, file: File) => {
+  uploadFile: (driveId: string, parentPath: string, file: File, relativePath?: string) => {
     const fd = new FormData();
     fd.append('parentPath', parentPath);
+    if (relativePath) {
+      fd.append('relativePath', relativePath);
+    }
     fd.append('file', file);
     return request<{ file: FileEntry; version: FileVersion }>(
       `/api/drives/${encodeURIComponent(driveId)}/files/upload`,
@@ -316,9 +319,41 @@ export const api = {
       `/api/drives/${encodeURIComponent(driveId)}/files/${encodeURIComponent(fileId)}`,
       { method: 'DELETE' }
     ),
-  downloadUrl: (driveId: string, fileId: string, versionId?: string) => {
+  downloadUrl: (driveId: string, fileId: string, versionId?: string, inline = false) => {
     const base = `/api/drives/${encodeURIComponent(driveId)}/files/${encodeURIComponent(fileId)}/download`;
-    return versionId ? `${base}?versionId=${encodeURIComponent(versionId)}` : base;
+    const params = new URLSearchParams();
+    if (versionId) params.set('versionId', versionId);
+    if (inline) params.set('inline', '1');
+    const qs = params.toString();
+    return qs ? `${base}?${qs}` : base;
+  },
+  folderDownloadUrl: (driveId: string, folderPath: string) => {
+    const params = new URLSearchParams();
+    if (folderPath) params.set('path', folderPath);
+    const qs = params.toString();
+    const base = `/api/drives/${encodeURIComponent(driveId)}/folders/download`;
+    return qs ? `${base}?${qs}` : base;
+  },
+  downloadSelectedZip: async (driveId: string, fileIds: string[]): Promise<{ blob: Blob; filename: string }> => {
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    const csrf = getCsrfFromCookie();
+    if (csrf) headers.set('X-CSRF-Token', csrf);
+    const res = await fetch(`/api/drives/${encodeURIComponent(driveId)}/files/download-zip`, {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      body: JSON.stringify({ fileIds }),
+    });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.error || `Zip download failed (${res.status})`);
+    }
+    const disp = res.headers.get('Content-Disposition') || '';
+    const m = disp.match(/filename="([^"]+)"/);
+    return {
+      blob: await res.blob(),
+      filename: m ? m[1] : 'teledrive-selected.zip',
+    };
   },
 
   listBackupFolders: () => request<{ folders: BackupFolder[] }>('/api/backups/folders'),

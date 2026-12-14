@@ -1,6 +1,7 @@
 package files
 
 import (
+	"archive/zip"
 	"fmt"
 	"net/http"
 	"path"
@@ -8,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"localdrive/internal/platform"
 )
 
 type Controller struct {
@@ -73,10 +76,17 @@ func (c *Controller) Upload(ctx *gin.Context) {
 		}
 		if targetPath == "" {
 			folder := strings.Trim(ctx.PostForm("parentPath"), "/")
+			relPath := strings.Trim(strings.ReplaceAll(ctx.PostForm("relativePath"), `\`, "/"), "/")
+			namePart := fh.Filename
+			if relPath != "" {
+				if _, err := platform.ValidateRelativePath(relPath); err == nil {
+					namePart = relPath
+				}
+			}
 			if folder != "" {
-				targetPath = folder + "/" + fh.Filename
+				targetPath = folder + "/" + namePart
 			} else {
-				targetPath = fh.Filename
+				targetPath = namePart
 			}
 		}
 		f, err := fh.Open()
@@ -126,7 +136,11 @@ func (c *Controller) Download(ctx *gin.Context) {
 	}
 
 	filename := path.Base(entry.FullPath)
-	ctx.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, strings.ReplaceAll(filename, `"`, "")))
+	dispType := "attachment"
+	if ctx.Query("inline") == "1" || ctx.Query("inline") == "true" {
+		dispType = "inline"
+	}
+	ctx.Header("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, dispType, strings.ReplaceAll(filename, `"`, "")))
 	ctx.Header("Content-Type", entry.MimeType)
 	ctx.Header("Accept-Ranges", "bytes")
 
@@ -148,6 +162,126 @@ func (c *Controller) Download(ctx *gin.Context) {
 	ctx.Header("Content-Length", strconv.FormatInt(ver.Size, 10))
 	ctx.Status(http.StatusOK)
 	_ = c.svc.DownloadVersionRange(ctx.Request.Context(), driveID, versionID, 0, ver.Size-1, ctx.Writer)
+}
+
+func (c *Controller) DownloadFolder(ctx *gin.Context) {
+	driveID := ctx.Param("id")
+	folderPath := strings.Trim(strings.TrimSpace(ctx.Query("path")), "/")
+	var queryPrefix string
+	zipBase := "teledrive-root"
+	if folderPath != "" {
+		clean, err := platform.ValidateRelativePath(folderPath)
+		if err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		folderPath = clean
+		queryPrefix = clean + "/"
+		zipBase = path.Base(clean)
+	}
+	entries, err := c.svc.ListByPrefix(driveID, queryPrefix)
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if len(entries) == 0 {
+		ctx.JSON(http.StatusNotFound, gin.H{"error": "folder has no active files to download"})
+		return
+	}
+	c.streamZip(ctx, driveID, zipBase+".zip", entries, folderPath)
+}
+
+func (c *Controller) DownloadZip(ctx *gin.Context) {
+	driveID := ctx.Param("id")
+	var req struct {
+		FileIDs []string `json:"fileIds"`
+	}
+	if err := ctx.ShouldBindJSON(&req); err != nil || len(req.FileIDs) == 0 {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "fileIds array is required"})
+		return
+	}
+
+	seen := make(map[string]bool)
+	var collected []FileEntry
+	for _, id := range req.FileIDs {
+		entry, err := c.svc.GetByID(driveID, id)
+		if err != nil || entry.Trashed {
+			continue
+		}
+		if entry.IsFolder {
+			children, err := c.svc.ListByPrefix(driveID, entry.FullPath+"/")
+			if err != nil {
+				continue
+			}
+			for _, child := range children {
+				if !child.IsFolder && !child.Trashed && !seen[child.ID] {
+					seen[child.ID] = true
+					collected = append(collected, child)
+				}
+			}
+		} else if !seen[entry.ID] {
+			seen[entry.ID] = true
+			collected = append(collected, entry)
+		}
+	}
+	if len(collected) == 0 {
+		ctx.JSON(http.StatusNotFound, gin.H{"error": "no active files found in selection"})
+		return
+	}
+	zipName := "teledrive-selected.zip"
+	if len(req.FileIDs) == 1 {
+		if single, err := c.svc.GetByID(driveID, req.FileIDs[0]); err == nil && single.Name != "" {
+			zipName = single.Name + ".zip"
+		}
+	}
+	c.streamZip(ctx, driveID, zipName, collected, "")
+}
+
+func (c *Controller) streamZip(ctx *gin.Context, driveID, zipFilename string, entries []FileEntry, stripPrefix string) {
+	safeZip := strings.ReplaceAll(zipFilename, `"`, "")
+	ctx.Header("Content-Type", "application/zip")
+	ctx.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safeZip))
+	ctx.Status(http.StatusOK)
+
+	zw := zip.NewWriter(ctx.Writer)
+	defer zw.Close()
+
+	usedNames := make(map[string]int)
+	for _, e := range entries {
+		if ctx.Request.Context().Err() != nil {
+			return
+		}
+		if e.IsFolder || e.CurrentVersionID == "" {
+			continue
+		}
+		arcPath := e.FullPath
+		if stripPrefix != "" {
+			arcPath = strings.TrimPrefix(arcPath, stripPrefix+"/")
+		}
+		arcPath = strings.TrimLeft(arcPath, "/")
+		if arcPath == "" {
+			arcPath = e.Name
+		}
+		if count := usedNames[arcPath]; count > 0 {
+			ext := path.Ext(arcPath)
+			stem := strings.TrimSuffix(arcPath, ext)
+			arcPath = fmt.Sprintf("%s (%d)%s", stem, count+1, ext)
+		}
+		usedNames[arcPath]++
+
+		hdr := &zip.FileHeader{
+			Name:     arcPath,
+			Method:   zip.Deflate,
+			Modified: e.UpdatedAt,
+		}
+		w, err := zw.CreateHeader(hdr)
+		if err != nil {
+			return
+		}
+		if _, err := c.svc.DownloadVersion(ctx.Request.Context(), driveID, e.CurrentVersionID, w); err != nil {
+			return
+		}
+	}
 }
 
 func (c *Controller) Versions(ctx *gin.Context) {
