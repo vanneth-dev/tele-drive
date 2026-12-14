@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AgentAccessGroup, AgentChatMessage, api, DetectedCLI, Drive } from '../api';
+import { AgentAccessGroup, AgentChatMessage, api, DetectedCLI, Drive, TelegramChatGroup } from '../api';
 
 interface AgentChatPanelProps {
   activeDrive: Drive | null;
@@ -10,13 +10,17 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
   const [clis, setClis] = useState<DetectedCLI[]>([]);
   const [selectedCli, setSelectedCli] = useState('agy');
   const [groups, setGroups] = useState<AgentAccessGroup[]>([]);
+  const [tgGroups, setTgGroups] = useState<TelegramChatGroup[]>([]);
+  const [loadingTgGroups, setLoadingTgGroups] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [messages, setMessages] = useState<AgentChatMessage[]>([]);
   const [prompt, setPrompt] = useState('');
   const [sending, setSending] = useState(false);
 
-  // New access group form
+  // New access group form (defaults to Telegram Group!)
   const [creating, setCreating] = useState(false);
+  const [sourceType, setSourceType] = useState<'telegram_group' | 'drive'>('telegram_group');
+  const [selectedTgGroupId, setSelectedTgGroupId] = useState('');
   const [newName, setNewName] = useState('');
   const [newPrefixes, setNewPrefixes] = useState('');
   const [newFilter, setNewFilter] = useState<'all' | 'images' | 'docs'>('images');
@@ -46,9 +50,31 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
     }
   }, [activeDrive?.id, onNotify]);
 
+  const loadTelegramGroups = useCallback(async () => {
+    setLoadingTgGroups(true);
+    try {
+      const res = await api.listTelegramGroups();
+      const list = res.groups || [];
+      setTgGroups(list);
+      if (list.length > 0 && !selectedTgGroupId) {
+        setSelectedTgGroupId(list[0].id);
+      }
+    } catch (e) {
+      onNotify('err', e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingTgGroups(false);
+    }
+  }, [onNotify, selectedTgGroupId]);
+
   useEffect(() => {
     void loadMeta();
   }, [loadMeta]);
+
+  useEffect(() => {
+    if (creating && sourceType === 'telegram_group' && tgGroups.length === 0) {
+      void loadTelegramGroups();
+    }
+  }, [creating, sourceType, tgGroups.length, loadTelegramGroups]);
 
   const loadMessages = useCallback(async () => {
     if (!selectedGroupId) {
@@ -73,18 +99,31 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
       onNotify('err', 'Select or create a drive first');
       return;
     }
+    const chosenTg = tgGroups.find((g) => g.id === selectedTgGroupId);
+    const effectiveName = newName.trim() || chosenTg?.title || '';
+    if (!effectiveName) {
+      onNotify('err', 'Enter a group name or select a Telegram group');
+      return;
+    }
+    if (sourceType === 'telegram_group' && !selectedTgGroupId) {
+      onNotify('err', 'Select a Telegram group first');
+      return;
+    }
     const prefixes = newPrefixes
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
     try {
-      const res = await api.createAgentGroup(
-        activeDrive.id,
-        newName.trim(),
-        prefixes,
-        newFilter,
-        newMaxFiles
-      );
+      const res = await api.createAgentGroup({
+        driveId: activeDrive.id,
+        name: effectiveName,
+        sourceType,
+        telegramGroupId: sourceType === 'telegram_group' ? selectedTgGroupId : '',
+        telegramGroupTitle: sourceType === 'telegram_group' ? chosenTg?.title || '' : '',
+        prefixes: sourceType === 'drive' ? prefixes : [],
+        fileFilter: newFilter,
+        maxFiles: newMaxFiles,
+      });
       setNewName('');
       setNewPrefixes('');
       setCreating(false);
@@ -144,8 +183,8 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
             <h2 style={{ margin: 0 }}>Local AI Agent Access Groups &amp; Chatbot</h2>
             <p className="muted" style={{ margin: '4px 0 0', fontSize: '0.86rem' }}>
               Grant your locally installed AI CLIs (<code>agy</code>, <code>codex</code>,{' '}
-              <code>claude</code>, <code>gemini</code>) read-only access to specific Drive folders
-              and ask questions about your files or photos.
+              <code>claude</code>, <code>gemini</code>) read-only access to your{' '}
+              <strong>Telegram groups</strong> (messages &amp; photos) or TeleDrive folders.
             </p>
           </div>
           <button onClick={() => setCreating((v) => !v)}>
@@ -169,37 +208,87 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
             onSubmit={(e) => void handleCreateGroup(e)}
           >
             <strong>Create Read-Only Access Group</strong>
-            <div className="row" style={{ gap: 10 }}>
-              <input
-                type="text"
-                placeholder="Group name (e.g. eFootball Photos)"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                required
-                style={{ flex: 1, minWidth: 180 }}
-              />
-              <input
-                type="text"
-                placeholder="Allowed folders (comma-separated, e.g. photos, backups/screenshots — blank = all)"
-                value={newPrefixes}
-                onChange={(e) => setNewPrefixes(e.target.value)}
-                style={{ flex: 2, minWidth: 260 }}
-              />
-            </div>
             <div className="row" style={{ gap: 10, alignItems: 'center' }}>
               <label className="row" style={{ gap: 6 }}>
-                Files:
+                Source:
+                <select
+                  value={sourceType}
+                  onChange={(e) => setSourceType(e.target.value as 'telegram_group' | 'drive')}
+                >
+                  <option value="telegram_group">Telegram Group / Channel (messages &amp; photos)</option>
+                  <option value="drive">TeleDrive Folder</option>
+                </select>
+              </label>
+              <input
+                type="text"
+                placeholder={
+                  sourceType === 'telegram_group'
+                    ? 'Label (optional — defaults to Telegram group name)'
+                    : 'Group name (e.g. eFootball Photos)'
+                }
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                required={sourceType === 'drive'}
+                style={{ flex: 1, minWidth: 200 }}
+              />
+            </div>
+
+            {sourceType === 'telegram_group' ? (
+              <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+                <label className="row" style={{ gap: 6, flex: 1 }}>
+                  Telegram Group:
+                  <select
+                    value={selectedTgGroupId}
+                    onChange={(e) => setSelectedTgGroupId(e.target.value)}
+                    style={{ flex: 1, minWidth: 240 }}
+                    required
+                  >
+                    {tgGroups.length === 0 ? (
+                      <option value="">
+                        {loadingTgGroups ? 'Loading your Telegram groups...' : 'No Telegram groups found'}
+                      </option>
+                    ) : (
+                      tgGroups.map((tg) => (
+                        <option key={tg.id} value={tg.id}>
+                          {tg.title} ({tg.kind}
+                          {tg.username ? ` · @${tg.username}` : ''})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={loadingTgGroups}
+                  onClick={() => void loadTelegramGroups()}
+                >
+                  {loadingTgGroups ? 'Loading...' : 'Refresh Groups'}
+                </button>
+              </div>
+            ) : (
+              <input
+                type="text"
+                placeholder="Allowed Drive folders (comma-separated, e.g. photos, backups/screenshots — blank = all)"
+                value={newPrefixes}
+                onChange={(e) => setNewPrefixes(e.target.value)}
+              />
+            )}
+
+            <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+              <label className="row" style={{ gap: 6 }}>
+                Media / Files:
                 <select
                   value={newFilter}
                   onChange={(e) => setNewFilter(e.target.value as 'all' | 'images' | 'docs')}
                 >
-                  <option value="all">All files</option>
-                  <option value="images">Images / Photos only</option>
-                  <option value="docs">Documents only</option>
+                  <option value="images">Images / Photos + Messages</option>
+                  <option value="all">All files + Messages</option>
+                  <option value="docs">Documents + Messages</option>
                 </select>
               </label>
               <label className="row" style={{ gap: 6 }}>
-                Max files per prompt:
+                Max media files:
                 <input
                   type="number"
                   min={1}
@@ -217,12 +306,12 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
 
       <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
         {/* Left: Access Groups list */}
-        <div className="card col" style={{ width: 280, flexShrink: 0, gap: 8 }}>
+        <div className="card col" style={{ width: 290, flexShrink: 0, gap: 8 }}>
           <strong style={{ fontSize: '0.95rem' }}>Access Groups</strong>
           {groups.length === 0 ? (
             <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-              No Access Groups yet. Click <strong>+ New Access Group</strong> to pick which folders
-              your local AI CLI can inspect.
+              No Access Groups yet. Click <strong>+ New Access Group</strong> to pick one of your
+              Telegram groups or Drive folders.
             </p>
           ) : (
             groups.map((g) => {
@@ -255,7 +344,9 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
                     </button>
                   </div>
                   <div className="muted" style={{ fontSize: '0.78rem', marginTop: 4 }}>
-                    Folders: {g.prefixes.filter(Boolean).join(', ') || 'All Drive folders'}
+                    {g.sourceType === 'telegram_group'
+                      ? `Telegram: ${g.telegramGroupTitle || g.telegramGroupId}`
+                      : `Drive: ${g.prefixes.filter(Boolean).join(', ') || 'All folders'}`}
                   </div>
                   <div className="muted" style={{ fontSize: '0.75rem', marginTop: 2 }}>
                     Filter: {g.fileFilter} · Max {g.maxFiles} files
@@ -278,8 +369,9 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
                 <div>
                   <strong>{selectedGroup.name}</strong>
                   <span className="muted" style={{ marginLeft: 8, fontSize: '0.82rem' }}>
-                    ({selectedGroup.prefixes.filter(Boolean).join(', ') || 'All folders'} ·{' '}
-                    {selectedGroup.fileFilter})
+                    {selectedGroup.sourceType === 'telegram_group'
+                      ? `(Telegram group: ${selectedGroup.telegramGroupTitle || selectedGroup.telegramGroupId} · ${selectedGroup.fileFilter})`
+                      : `(${selectedGroup.prefixes.filter(Boolean).join(', ') || 'All folders'} · ${selectedGroup.fileFilter})`}
                   </span>
                 </div>
                 <div className="row" style={{ gap: 8, alignItems: 'center' }}>
@@ -328,11 +420,11 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
                 }}
               >
                 {messages.length === 0 ? (
-                  <p className="muted" style={{ margin: 'auto', textAlign: 'center', maxWidth: 420 }}>
-                    Ask anything about the files or photos in <strong>{selectedGroup.name}</strong>.
+                  <p className="muted" style={{ margin: 'auto', textAlign: 'center', maxWidth: 440 }}>
+                    Ask anything about the messages or photos in <strong>{selectedGroup.name}</strong>.
                     <br />
                     <span style={{ fontSize: '0.82rem' }}>
-                      Example: &ldquo;I want to know all eFootball results that I won — check my
+                      Example: &ldquo;I want to know all eFootball results that I won — check in
                       photos for vanneth or n.&rdquo;
                     </span>
                   </p>
@@ -367,7 +459,8 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
                 )}
                 {sending && (
                   <div className="muted" style={{ fontSize: '0.85rem' }}>
-                    Staging files from {selectedGroup.name} and asking <code>{selectedCli}</code>...
+                    Exporting messages/photos from {selectedGroup.name} and asking{' '}
+                    <code>{selectedCli}</code>...
                   </div>
                 )}
               </div>
@@ -375,7 +468,7 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({ activeDrive, onN
               <form className="row" style={{ gap: 8 }} onSubmit={(e) => void handleSend(e)}>
                 <input
                   type="text"
-                  placeholder='Ask your local AI CLI (e.g. "Check all eFootball results I won in my photos for vanneth")...'
+                  placeholder='Ask your local AI CLI (e.g. "Check all eFootball results I won in photos for vanneth")...'
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   disabled={sending || availableClis.length === 0}

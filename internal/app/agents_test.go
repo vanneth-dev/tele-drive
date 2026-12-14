@@ -190,4 +190,51 @@ func TestAgentAccessGroupsAndChat(t *testing.T) {
 	if len(hist.Messages) != 2 || hist.Messages[0].Role != "user" || hist.Messages[1].Role != "assistant" {
 		t.Fatalf("expected 2 persisted messages (user+assistant), got %+v", hist.Messages)
 	}
+
+	// Test Telegram Group Access Group flow (listing Telegram groups + exporting group messages & photos)
+	fakeTG.SeedGroupMessage(
+		telegram.ChatGroup{ID: "channel:999111", Title: "eFootball Squad", Kind: "supergroup"},
+		telegram.GroupMessage{
+			MessageID: 42,
+			Sender:    "Vanneth",
+			Text:      "GG 3-1 win!",
+			HasPhoto:  true,
+			MediaFile: "match42.jpg",
+		},
+		[]byte("FAKEJPG-vanneth-3-1"),
+	)
+
+	tgListRec := doJSON(http.MethodGet, "http://127.0.0.1:8765/api/agents/telegram-groups", "")
+	if tgListRec.Code != http.StatusOK {
+		t.Fatalf("list telegram groups failed: %d %s", tgListRec.Code, tgListRec.Body.String())
+	}
+	if !strings.Contains(tgListRec.Body.String(), "eFootball Squad") {
+		t.Fatalf("expected eFootball Squad in telegram groups response, got %s", tgListRec.Body.String())
+	}
+
+	tgCreateRec := doJSON(http.MethodPost, "http://127.0.0.1:8765/api/agents/groups",
+		`{"driveId":"`+d.ID+`","name":"eFootball Squad","sourceType":"telegram_group","telegramGroupId":"channel:999111","telegramGroupTitle":"eFootball Squad","fileFilter":"images","maxFiles":20}`)
+	if tgCreateRec.Code != http.StatusCreated {
+		t.Fatalf("create telegram_group access group failed: %d %s", tgCreateRec.Code, tgCreateRec.Body.String())
+	}
+	var tgCreated struct {
+		Group agents.AccessGroup `json:"group"`
+	}
+	if err := json.Unmarshal(tgCreateRec.Body.Bytes(), &tgCreated); err != nil {
+		t.Fatal(err)
+	}
+
+	runner.stagedOnDisk = nil
+	runner.lastImages = nil
+	tgChatRec := doJSON(http.MethodPost, "http://127.0.0.1:8765/api/agents/groups/"+tgCreated.Group.ID+"/chat",
+		`{"agentCli":"agy","prompt":"check all eFootball wins for vanneth in this group"}`)
+	if tgChatRec.Code != http.StatusOK {
+		t.Fatalf("telegram group chat failed: %d %s", tgChatRec.Code, tgChatRec.Body.String())
+	}
+	if len(runner.lastImages) != 1 {
+		t.Fatalf("expected 1 exported group photo attached, got %d (staged=%v)", len(runner.lastImages), runner.stagedOnDisk)
+	}
+	if !strings.Contains(string(runner.stagedBytes["messages.txt"]), "GG 3-1 win!") {
+		t.Fatalf("expected messages.txt transcript to contain group message, got %q", string(runner.stagedBytes["messages.txt"]))
+	}
 }

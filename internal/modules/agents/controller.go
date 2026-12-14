@@ -18,6 +18,15 @@ func (c *Controller) ListCLIs(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, gin.H{"clis": c.svc.DetectCLIs()})
 }
 
+func (c *Controller) ListTelegramGroups(ctx *gin.Context) {
+	groups, err := c.svc.ListTelegramGroups(ctx.Request.Context())
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	ctx.JSON(http.StatusOK, gin.H{"groups": groups})
+}
+
 func (c *Controller) ListGroups(ctx *gin.Context) {
 	groups, err := c.svc.ListGroups(ctx.Query("driveId"))
 	if err != nil {
@@ -32,17 +41,20 @@ func (c *Controller) ListGroups(ctx *gin.Context) {
 
 func (c *Controller) CreateGroup(ctx *gin.Context) {
 	var req struct {
-		DriveID    string   `json:"driveId"`
-		Name       string   `json:"name"`
-		Prefixes   []string `json:"prefixes"`
-		FileFilter string   `json:"fileFilter"`
-		MaxFiles   int      `json:"maxFiles"`
+		DriveID            string   `json:"driveId"`
+		Name               string   `json:"name"`
+		SourceType         string   `json:"sourceType"`
+		TelegramGroupID    string   `json:"telegramGroupId"`
+		TelegramGroupTitle string   `json:"telegramGroupTitle"`
+		Prefixes           []string `json:"prefixes"`
+		FileFilter         string   `json:"fileFilter"`
+		MaxFiles           int      `json:"maxFiles"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 		return
 	}
-	g, err := c.svc.CreateGroup(req.DriveID, req.Name, req.Prefixes, req.FileFilter, req.MaxFiles)
+	g, err := c.svc.CreateGroup(req.DriveID, req.Name, req.SourceType, req.TelegramGroupID, req.TelegramGroupTitle, req.Prefixes, req.FileFilter, req.MaxFiles)
 	if err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

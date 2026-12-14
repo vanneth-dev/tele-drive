@@ -206,7 +206,7 @@ func (s *Service) watchLoop(ctx context.Context, watcher *fsnotify.Watcher) {
 				if info, err := os.Stat(ev.Name); err == nil && info.IsDir() {
 					isLink, _ := platform.IsSymlinkOrJunction(ev.Name)
 					if !isLink {
-						_ = watcher.Add(ev.Name)
+						s.addWatchTree(watcher, ev.Name)
 					}
 				}
 			}

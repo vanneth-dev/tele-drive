@@ -309,6 +309,9 @@ func migrate(db *DB) error {
 			id TEXT PRIMARY KEY,
 			drive_id TEXT NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
 			name TEXT NOT NULL,
+			source_type TEXT NOT NULL DEFAULT 'drive',
+			telegram_group_id TEXT NOT NULL DEFAULT '',
+			telegram_group_title TEXT NOT NULL DEFAULT '',
 			prefixes_json TEXT NOT NULL DEFAULT '[]',
 			file_filter TEXT NOT NULL DEFAULT 'all',
 			max_files INTEGER NOT NULL DEFAULT 50,
@@ -330,10 +333,13 @@ func migrate(db *DB) error {
 			return fmt.Errorf("migration failed: %w", err)
 		}
 	}
-	// Idempotent column additions for existing databases upgraded to bidirectional sync.
+	// Idempotent column additions for existing databases upgraded to bidirectional sync / Telegram group access.
 	alterStmts := []string{
 		`ALTER TABLE backup_folders ADD COLUMN remote_prefix TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE backup_folders ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'bidirectional'`,
+		`ALTER TABLE agent_access_groups ADD COLUMN source_type TEXT NOT NULL DEFAULT 'drive'`,
+		`ALTER TABLE agent_access_groups ADD COLUMN telegram_group_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE agent_access_groups ADD COLUMN telegram_group_title TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, stmt := range alterStmts {
 		_, _ = db.Exec(stmt)

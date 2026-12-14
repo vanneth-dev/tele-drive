@@ -363,6 +363,7 @@
         </a>
         <nav class="nav-links" aria-label="Primary">
           <a href="#downloads">Downloads</a>
+          <a href="#manage">Update &amp; Remove</a>
           <a href="https://github.com/vanneth-dev/tele-drive/releases">Releases</a>
           <a href="https://github.com/vanneth-dev/tele-drive">GitHub</a>
         </nav>
@@ -490,6 +491,46 @@ chmod +x ./drive-macOS-Apple-Silicon
               <p>
                 Remove TeleDrive anytime via <code>drive uninstall</code>, <code>apt remove</code>, Windows Apps,
                 or the macOS uninstaller — your settings and SQLite database stay safe by default.
+              </p>
+            </div>
+          </div>
+        </section>
+        <section class="section" id="manage">
+          <h2>Background Auto-Sync, Updates &amp; Removal</h2>
+          <div class="capabilities">
+            <div class="cap">
+              <h3>Run in the background</h3>
+              <p>
+                Approve your folder once (<code>drive add-folder /path/to/my/folder --remote backups/shared</code>)
+                and enable always-on sync with <code>drive service install</code>. Drop any file or folder in and
+                it syncs automatically on Linux (systemd), macOS (LaunchAgent), and Windows (sign-in startup).
+              </p>
+            </div>
+            <div class="cap">
+              <h3>How to update version</h3>
+              <p>
+                Check your version with <code>drive --version</code> and upgrade via <code>drive update</code>
+                (downloads, verifies <code>SHA256SUMS.txt</code>, and upgrades using your install method). Or
+                install the latest <code>.deb</code>, <code>.dmg</code>, or <code>Setup.exe</code> directly — your
+                <code>.env</code>, database, and backups are always preserved.
+              </p>
+            </div>
+            <div class="cap">
+              <h3>How to remove / uninstall</h3>
+              <p>
+                Linux <code>.deb</code>: <code>sudo apt remove teledrive</code>. macOS: run
+                <code>Uninstall TeleDrive.command</code> inside the <code>.dmg</code>. Windows:
+                <strong>Settings → Apps → TeleDrive → Uninstall</strong>. Standalone:
+                <code>drive uninstall</code>. Background services and shortcuts are removed while personal data
+                is preserved (pass <code>--purge-data</code> to also delete local data).
+              </p>
+            </div>
+            <div class="cap">
+              <h3>Edit .env settings safely</h3>
+              <p>
+                Run <code>drive config edit</code> from any directory (or edit in Web UI <strong>Settings</strong>).
+                Edits are validated before saving, secrets stay masked, and invalid edits never overwrite your
+                working configuration.
               </p>
             </div>
           </div>

@@ -61,8 +61,13 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then EXT=".exe"; fi
           SANDBOX="$(mktemp -d)"
           trap 'rm -rf "$SANDBOX"' EXIT
-          DATA_DIR="$SANDBOX/data"
-          BIN="$SANDBOX/drive${EXT}"
+          if command -v cygpath >/dev/null 2>&1; then
+            SANDBOX_NATIVE="$(cygpath -m "$SANDBOX")"
+          else
+            SANDBOX_NATIVE="$SANDBOX"
+          fi
+          DATA_DIR="$SANDBOX_NATIVE/data"
+          BIN="$SANDBOX_NATIVE/drive${EXT}"
           cp "dist/drive${EXT}" "$BIN"
 
           # 1. Check version matches VERSION
@@ -70,7 +75,7 @@ jobs:
           echo "$VER_OUT" | grep -F "TeleDrive ${VERSION}"
 
           # 2. First-use config edit with valid change + secret redaction check
-          MOCK_OK="$SANDBOX/editor-ok.sh"
+          MOCK_OK="$SANDBOX_NATIVE/editor-ok.sh"
           cat > "$MOCK_OK" <<'EOF'
           #!/bin/sh
           printf 'PORT=8771\nS3_PORT=9011\nDB_TYPE=sqlite\nDB_PASSWORD=top-secret-pw\n' > "$1"
@@ -85,7 +90,7 @@ jobs:
           fi
 
           # 3. Invalid config edit must fail and preserve last working .env
-          MOCK_BAD="$SANDBOX/editor-bad.sh"
+          MOCK_BAD="$SANDBOX_NATIVE/editor-bad.sh"
           cat > "$MOCK_BAD" <<'EOF'
           #!/bin/sh
           printf 'PORT=8771\nS3_PORT=8771\nDB_TYPE=sqlite\n' > "$1"

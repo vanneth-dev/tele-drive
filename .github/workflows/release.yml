@@ -76,6 +76,9 @@ jobs:
           cat > "${PKG_DIR}/DEBIAN/prerm" <<'EOF'
           #!/bin/sh
           set -e
+          if [ -n "${SUDO_USER:-}" ] && command -v systemctl >/dev/null 2>&1; then
+            su - "${SUDO_USER}" -c "systemctl --user disable --now teledrive.service" 2>/dev/null || true
+          fi
           if pgrep -x drive >/dev/null 2>&1; then
             echo "Stopping running TeleDrive gracefully (active backups will pause safely and resume on next start)..."
             pkill -TERM -x drive || true
@@ -160,13 +163,17 @@ jobs:
           #!/bin/bash
           set -e
           echo "Stopping TeleDrive gracefully (active backups will pause safely and resume on next start)..."
+          PLIST="${HOME}/Library/LaunchAgents/dev.vanneth.teledrive.plist"
+          if [ -f "${PLIST}" ]; then
+            launchctl unload -w "${PLIST}" 2>/dev/null || true
+            rm -f "${PLIST}"
+          fi
           if [ -x "/Applications/TeleDrive.app/Contents/MacOS/TeleDrive" ]; then
             "/Applications/TeleDrive.app/Contents/MacOS/TeleDrive" stop || true
           fi
           pkill -TERM -x TeleDrive 2>/dev/null || true
           sleep 1
           rm -rf "/Applications/TeleDrive.app"
-          rm -f "${HOME}/Library/LaunchAgents/dev.vanneth.teledrive.plist"
           echo "TeleDrive.app removed."
           echo "Your personal settings (.env), SQLite database, and backups in '${HOME}/Library/Application Support/TeleDrive' were preserved."
           EOF
@@ -225,9 +232,13 @@ jobs:
 
           [Tasks]
           Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
+          Name: "autostart"; Description: "Run TeleDrive in the background on Windows sign-in (auto-sync folders)"; GroupDescription: "Background Sync:"
 
           [Files]
           Source: "dist\drive-Windows-x64.exe"; DestDir: "{app}"; DestName: "drive.exe"; Flags: ignoreversion
+
+          [Registry]
+          Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "TeleDrive"; ValueData: """{app}\drive.exe"" serve --no-browser --no-setup"; Flags: uninsdeletevalue; Tasks: autostart
 
           [Icons]
           Name: "{autoprograms}\TeleDrive"; Filename: "{app}\drive.exe"; Parameters: "serve"
@@ -237,7 +248,7 @@ jobs:
           Filename: "{app}\drive.exe"; Parameters: "serve"; Description: "Launch TeleDrive"; Flags: nowait postinstall skipifsilent
 
           [UninstallRun]
-          Filename: "{app}\drive.exe"; Parameters: "stop --quiet"; Flags: runhidden; RunOnceId: "StopTeleDrive"
+          Filename: "{app}\drive.exe"; Parameters: "service uninstall --quiet"; Flags: runhidden; RunOnceId: "StopTeleDrive"
           "@ | Set-Content -Encoding UTF8 teledrive.iss
           iscc teledrive.iss
 

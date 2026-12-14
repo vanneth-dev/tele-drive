@@ -6,16 +6,22 @@ const (
 	FilterAll    = "all"
 	FilterImages = "images"
 	FilterDocs   = "docs"
+
+	SourceDrive         = "drive"
+	SourceTelegramGroup = "telegram_group"
 )
 
 type AccessGroup struct {
-	ID         string    `json:"id"`
-	DriveID    string    `json:"driveId"`
-	Name       string    `json:"name"`
-	Prefixes   []string  `json:"prefixes"`
-	FileFilter string    `json:"fileFilter"`
-	MaxFiles   int       `json:"maxFiles"`
-	CreatedAt  time.Time `json:"createdAt"`
+	ID                 string    `json:"id"`
+	DriveID            string    `json:"driveId"`
+	Name               string    `json:"name"`
+	SourceType         string    `json:"sourceType"`
+	TelegramGroupID    string    `json:"telegramGroupId,omitempty"`
+	TelegramGroupTitle string    `json:"telegramGroupTitle,omitempty"`
+	Prefixes           []string  `json:"prefixes"`
+	FileFilter         string    `json:"fileFilter"`
+	MaxFiles           int       `json:"maxFiles"`
+	CreatedAt          time.Time `json:"createdAt"`
 }
 
 type DetectedCLI struct {

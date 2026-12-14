@@ -15,6 +15,7 @@ import (
 
 	"localdrive/internal/modules/files"
 	"localdrive/internal/platform"
+	"localdrive/internal/telegram"
 )
 
 const (
@@ -26,20 +27,29 @@ const (
 type Service struct {
 	repo         *Repository
 	filesSvc     *files.Service
+	tg           telegram.Adapter
 	runner       CLIRunner
 	workspaceDir string
 }
 
-func NewService(repo *Repository, filesSvc *files.Service, runner CLIRunner, dataDir string) *Service {
+func NewService(repo *Repository, filesSvc *files.Service, tg telegram.Adapter, runner CLIRunner, dataDir string) *Service {
 	if runner == nil {
 		runner = NewLocalCLIRunner()
 	}
 	return &Service{
 		repo:         repo,
 		filesSvc:     filesSvc,
+		tg:           tg,
 		runner:       runner,
 		workspaceDir: filepath.Join(dataDir, "agent-workspaces"),
 	}
+}
+
+func (s *Service) ListTelegramGroups(ctx context.Context) ([]telegram.ChatGroup, error) {
+	if s.tg == nil {
+		return nil, telegram.ErrNotConnected
+	}
+	return s.tg.ListGroups(ctx)
 }
 
 func normalizeFilter(f string) string {
@@ -93,7 +103,16 @@ func (s *Service) DetectCLIs() []DetectedCLI {
 	return s.runner.Detect()
 }
 
-func (s *Service) CreateGroup(driveID, name string, prefixes []string, fileFilter string, maxFiles int) (AccessGroup, error) {
+func normalizeSourceType(src string) string {
+	switch strings.ToLower(strings.TrimSpace(src)) {
+	case SourceTelegramGroup, "telegram", "group":
+		return SourceTelegramGroup
+	default:
+		return SourceDrive
+	}
+}
+
+func (s *Service) CreateGroup(driveID, name, sourceType, telegramGroupID, telegramGroupTitle string, prefixes []string, fileFilter string, maxFiles int) (AccessGroup, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return AccessGroup{}, errors.New("group name is required")
@@ -101,18 +120,32 @@ func (s *Service) CreateGroup(driveID, name string, prefixes []string, fileFilte
 	if strings.TrimSpace(driveID) == "" {
 		return AccessGroup{}, errors.New("driveId is required")
 	}
-	cleanPrefixes, err := normalizePrefixes(prefixes)
-	if err != nil {
-		return AccessGroup{}, err
+	src := normalizeSourceType(sourceType)
+	var cleanPrefixes []string
+	var err error
+	if src == SourceTelegramGroup {
+		telegramGroupID = strings.TrimSpace(telegramGroupID)
+		if telegramGroupID == "" {
+			return AccessGroup{}, errors.New("telegramGroupId is required when sourceType is telegram_group")
+		}
+		cleanPrefixes = []string{}
+	} else {
+		cleanPrefixes, err = normalizePrefixes(prefixes)
+		if err != nil {
+			return AccessGroup{}, err
+		}
 	}
 	g := AccessGroup{
-		ID:         uuid.NewString(),
-		DriveID:    driveID,
-		Name:       name,
-		Prefixes:   cleanPrefixes,
-		FileFilter: normalizeFilter(fileFilter),
-		MaxFiles:   clampMaxFiles(maxFiles),
-		CreatedAt:  time.Now().UTC(),
+		ID:                 uuid.NewString(),
+		DriveID:            driveID,
+		Name:               name,
+		SourceType:         src,
+		TelegramGroupID:    telegramGroupID,
+		TelegramGroupTitle: strings.TrimSpace(telegramGroupTitle),
+		Prefixes:           cleanPrefixes,
+		FileFilter:         normalizeFilter(fileFilter),
+		MaxFiles:           clampMaxFiles(maxFiles),
+		CreatedAt:          time.Now().UTC(),
 	}
 	if err := s.repo.CreateGroup(g); err != nil {
 		return AccessGroup{}, err
@@ -177,13 +210,7 @@ func (s *Service) Chat(ctx context.Context, groupID, cliID, userPrompt string) (
 	// Pull recent history before appending current turn
 	history, _ := s.repo.ListMessages(group.ID, 20)
 
-	// Collect matching files strictly within the Access Group prefixes & filter
-	matched, err := s.collectGroupFiles(group)
-	if err != nil {
-		return ChatResult{}, err
-	}
-
-	// Stage matching files into an isolated read-only temp workspace
+	// Stage authorized files/messages into an isolated read-only temp workspace
 	wsDir := filepath.Join(s.workspaceDir, uuid.NewString())
 	if err := os.MkdirAll(wsDir, 0o700); err != nil {
 		return ChatResult{}, err
@@ -201,40 +228,62 @@ func (s *Service) Chat(ctx context.Context, groupID, cliID, userPrompt string) (
 
 	var stagedRelPaths []string
 	var stagedImageAbsPaths []string
-	var totalBytes int64
 
-	for _, f := range matched {
-		if len(stagedRelPaths) >= clampMaxFiles(group.MaxFiles) {
-			break
+	if normalizeSourceType(group.SourceType) == SourceTelegramGroup {
+		if s.tg == nil {
+			return ChatResult{}, telegram.ErrNotConnected
 		}
-		if f.CurrentVersionID == "" {
-			continue
-		}
-		if totalBytes+f.Size > maxStagedBytes && len(stagedRelPaths) > 0 {
-			break
-		}
-		destAbs, err := platform.SafeJoin(wsDir, f.FullPath)
+		_, exportedPaths, err := s.tg.ExportGroupMessages(ctx, group.TelegramGroupID, wsDir, group.FileFilter, 200, clampMaxFiles(group.MaxFiles))
 		if err != nil {
-			continue
+			return ChatResult{}, err
 		}
-		if err := os.MkdirAll(filepath.Dir(destAbs), 0o700); err != nil {
-			continue
+		stagedRelPaths = exportedPaths
+		for _, rel := range exportedPaths {
+			if isImageFile(rel) {
+				if abs, err := platform.SafeJoin(wsDir, rel); err == nil {
+					stagedImageAbsPaths = append(stagedImageAbsPaths, abs)
+				}
+			}
 		}
-		out, err := os.OpenFile(destAbs, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	} else {
+		matched, err := s.collectGroupFiles(group)
 		if err != nil {
-			continue
+			return ChatResult{}, err
 		}
-		_, dlErr := s.filesSvc.DownloadVersion(ctx, group.DriveID, f.CurrentVersionID, out)
-		closeErr := out.Close()
-		if dlErr != nil || closeErr != nil {
-			_ = os.Remove(destAbs)
-			continue
-		}
-		_ = os.Chmod(destAbs, 0o400)
-		totalBytes += f.Size
-		stagedRelPaths = append(stagedRelPaths, f.FullPath)
-		if isImageFile(f.FullPath) {
-			stagedImageAbsPaths = append(stagedImageAbsPaths, destAbs)
+		var totalBytes int64
+		for _, f := range matched {
+			if len(stagedRelPaths) >= clampMaxFiles(group.MaxFiles) {
+				break
+			}
+			if f.CurrentVersionID == "" {
+				continue
+			}
+			if totalBytes+f.Size > maxStagedBytes && len(stagedRelPaths) > 0 {
+				break
+			}
+			destAbs, err := platform.SafeJoin(wsDir, f.FullPath)
+			if err != nil {
+				continue
+			}
+			if err := os.MkdirAll(filepath.Dir(destAbs), 0o700); err != nil {
+				continue
+			}
+			out, err := os.OpenFile(destAbs, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+			if err != nil {
+				continue
+			}
+			_, dlErr := s.filesSvc.DownloadVersion(ctx, group.DriveID, f.CurrentVersionID, out)
+			closeErr := out.Close()
+			if dlErr != nil || closeErr != nil {
+				_ = os.Remove(destAbs)
+				continue
+			}
+			_ = os.Chmod(destAbs, 0o400)
+			totalBytes += f.Size
+			stagedRelPaths = append(stagedRelPaths, f.FullPath)
+			if isImageFile(f.FullPath) {
+				stagedImageAbsPaths = append(stagedImageAbsPaths, destAbs)
+			}
 		}
 	}
 

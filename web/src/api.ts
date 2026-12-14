@@ -142,10 +142,20 @@ export interface DetectedCLI {
   available: boolean;
 }
 
+export interface TelegramChatGroup {
+  id: string;
+  title: string;
+  kind: 'group' | 'supergroup' | 'channel';
+  username?: string;
+}
+
 export interface AgentAccessGroup {
   id: string;
   driveId: string;
   name: string;
+  sourceType: 'telegram_group' | 'drive';
+  telegramGroupId?: string;
+  telegramGroupTitle?: string;
   prefixes: string[];
   fileFilter: 'all' | 'images' | 'docs';
   maxFiles: number;
@@ -359,20 +369,24 @@ export const api = {
     }),
 
   listAgentCLIs: () => request<{ clis: DetectedCLI[] }>('/api/agents/clis'),
+  listTelegramGroups: () => request<{ groups: TelegramChatGroup[] }>('/api/agents/telegram-groups'),
   listAgentGroups: (driveId?: string) =>
     request<{ groups: AgentAccessGroup[] }>(
       driveId ? `/api/agents/groups?driveId=${encodeURIComponent(driveId)}` : '/api/agents/groups'
     ),
-  createAgentGroup: (
-    driveId: string,
-    name: string,
-    prefixes: string[],
-    fileFilter: 'all' | 'images' | 'docs',
-    maxFiles: number
-  ) =>
+  createAgentGroup: (payload: {
+    driveId: string;
+    name: string;
+    sourceType: 'telegram_group' | 'drive';
+    telegramGroupId?: string;
+    telegramGroupTitle?: string;
+    prefixes?: string[];
+    fileFilter: 'all' | 'images' | 'docs';
+    maxFiles: number;
+  }) =>
     request<{ group: AgentAccessGroup }>('/api/agents/groups', {
       method: 'POST',
-      body: JSON.stringify({ driveId, name, prefixes, fileFilter, maxFiles }),
+      body: JSON.stringify(payload),
     }),
   deleteAgentGroup: (id: string) =>
     request<{ deleted: boolean }>(`/api/agents/groups/${encodeURIComponent(id)}`, { method: 'DELETE' }),

@@ -470,6 +470,8 @@ func runUninstall(args []string) error {
 		}
 	}
 
+	// Remove any background autostart service (systemd / LaunchAgent / Windows Run) and stop running instance.
+	_ = uninstallBackgroundService(dataDir, true)
 	if _, err := stopRunningInstance(dataDir, false); err != nil {
 		return err
 	}

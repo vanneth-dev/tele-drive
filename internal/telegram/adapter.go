@@ -37,6 +37,22 @@ type Channel struct {
 	IsPrivate bool   `json:"isPrivate"`
 }
 
+type ChatGroup struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Kind     string `json:"kind"` // "group", "supergroup", or "channel"
+	Username string `json:"username,omitempty"`
+}
+
+type GroupMessage struct {
+	MessageID int       `json:"messageId"`
+	Sender    string    `json:"sender"`
+	Text      string    `json:"text"`
+	Timestamp time.Time `json:"timestamp"`
+	HasPhoto  bool      `json:"hasPhoto"`
+	MediaFile string    `json:"mediaFile,omitempty"`
+}
+
 type RemoteMessage struct {
 	MessageID int       `json:"messageId"`
 	ChannelID string    `json:"channelId"`
@@ -63,6 +79,8 @@ type Adapter interface {
 	DownloadObject(ctx context.Context, channelID, objectKey string, dst io.Writer, onProgress func(int64)) error
 	DeleteObjects(ctx context.Context, channelID string, objectKeys []string) error
 	ListObjects(ctx context.Context, channelID, prefix string) ([]RemoteMessage, error)
+	ListGroups(ctx context.Context) ([]ChatGroup, error)
+	ExportGroupMessages(ctx context.Context, groupID, destDir, fileFilter string, maxMessages, maxMedia int) ([]GroupMessage, []string, error)
 	Disconnect(ctx context.Context) error
 	Close() error
 }

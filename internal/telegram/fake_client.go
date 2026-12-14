@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -17,12 +19,23 @@ type fakeStoredObject struct {
 	data []byte
 }
 
+type fakeGroupRecord struct {
+	group    ChatGroup
+	messages []fakeGroupMessage
+}
+
+type fakeGroupMessage struct {
+	msg       GroupMessage
+	mediaData []byte
+}
+
 type FakeClient struct {
 	mu              sync.RWMutex
 	status          AuthStatus
 	channels        map[string]Channel
 	allowedChannels map[string]bool
 	objects         map[string]map[string]fakeStoredObject
+	groups          map[string]*fakeGroupRecord
 	nextChannelID   int64
 	nextMsgID       int
 
@@ -44,6 +57,7 @@ func NewFakeClient() *FakeClient {
 		channels:        make(map[string]Channel),
 		allowedChannels: make(map[string]bool),
 		objects:         make(map[string]map[string]fakeStoredObject),
+		groups:          make(map[string]*fakeGroupRecord),
 		nextChannelID:   1000,
 		nextMsgID:       1,
 	}
@@ -316,4 +330,72 @@ func (f *FakeClient) RawObjectBytes(channelID, objectKey string) ([]byte, bool) 
 	cp := make([]byte, len(obj.data))
 	copy(cp, obj.data)
 	return cp, true
+}
+
+func (f *FakeClient) SeedGroupMessage(group ChatGroup, msg GroupMessage, mediaData []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rec, ok := f.groups[group.ID]
+	if !ok {
+		rec = &fakeGroupRecord{group: group}
+		f.groups[group.ID] = rec
+	}
+	cp := append([]byte(nil), mediaData...)
+	rec.messages = append(rec.messages, fakeGroupMessage{msg: msg, mediaData: cp})
+}
+
+func (f *FakeClient) ListGroups(_ context.Context) ([]ChatGroup, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	out := make([]ChatGroup, 0, len(f.groups))
+	for _, rec := range f.groups {
+		out = append(out, rec.group)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Title < out[j].Title })
+	return out, nil
+}
+
+func (f *FakeClient) ExportGroupMessages(_ context.Context, groupID, destDir, fileFilter string, maxMessages, maxMedia int) ([]GroupMessage, []string, error) {
+	f.mu.RLock()
+	rec, ok := f.groups[groupID]
+	f.mu.RUnlock()
+	if !ok {
+		return nil, nil, errors.New("Telegram group not found in your account dialogs")
+	}
+	if maxMessages <= 0 {
+		maxMessages = 200
+	}
+	if maxMedia <= 0 {
+		maxMedia = 50
+	}
+	mediaDir := filepath.Join(destDir, "media")
+	if err := os.MkdirAll(mediaDir, 0o700); err != nil {
+		return nil, nil, err
+	}
+	var (
+		exported    []GroupMessage
+		stagedPaths []string
+		mediaCount  int
+	)
+	for i := len(rec.messages) - 1; i >= 0 && len(exported) < maxMessages; i-- {
+		item := rec.messages[i]
+		gm := item.msg
+		gm.MediaFile = ""
+		if mediaCount < maxMedia && len(item.mediaData) > 0 && item.msg.MediaFile != "" {
+			if groupMediaMatchesFilter(item.msg.MediaFile, "", fileFilter) {
+				rel := "media/" + sanitizeMediaFilename(item.msg.MediaFile)
+				abs := filepath.Join(destDir, filepath.FromSlash(rel))
+				if err := os.WriteFile(abs, item.mediaData, 0o400); err == nil {
+					gm.MediaFile = rel
+					stagedPaths = append(stagedPaths, rel)
+					mediaCount++
+				}
+			}
+		}
+		exported = append(exported, gm)
+	}
+	if err := writeGroupTranscript(destDir, exported); err == nil {
+		stagedPaths = append([]string{"messages.txt"}, stagedPaths...)
+	}
+	return exported, stagedPaths, nil
 }

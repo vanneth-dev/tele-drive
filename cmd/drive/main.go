@@ -38,6 +38,8 @@ func run(args []string) error {
 		return runServe(args[1:])
 	case "stop":
 		return runStop(args[1:])
+	case "service":
+		return runService(args[1:])
 	case "setup":
 		return runSetup(args[1:])
 	case "config", "env":
@@ -70,6 +72,7 @@ func printUsage() {
 
 Usage:
   drive [serve] [--port 8765] [--s3-port 9000] [--data-dir <dir>] [--no-browser] [--no-setup]
+  drive service <install|uninstall|status|start|stop> [--data-dir <dir>]
   drive stop [--data-dir <dir>]
   drive --version
   drive update [--check] [--yes] [--data-dir <dir>]

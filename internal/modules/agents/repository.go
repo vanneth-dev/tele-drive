@@ -21,19 +21,25 @@ func NewRepository(db *database.DB) *Repository {
 
 func (r *Repository) CreateGroup(g AccessGroup) error {
 	prefixesJSON, _ := json.Marshal(g.Prefixes)
+	if g.SourceType == "" {
+		g.SourceType = SourceDrive
+	}
 	_, err := r.db.Exec(
-		`INSERT INTO agent_access_groups (id, drive_id, name, prefixes_json, file_filter, max_files, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		g.ID, g.DriveID, g.Name, string(prefixesJSON), g.FileFilter, g.MaxFiles, g.CreatedAt.UTC().Format(time.RFC3339Nano),
+		`INSERT INTO agent_access_groups (id, drive_id, name, source_type, telegram_group_id, telegram_group_title, prefixes_json, file_filter, max_files, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		g.ID, g.DriveID, g.Name, g.SourceType, g.TelegramGroupID, g.TelegramGroupTitle, string(prefixesJSON), g.FileFilter, g.MaxFiles, g.CreatedAt.UTC().Format(time.RFC3339Nano),
 	)
 	return err
 }
 
 func (r *Repository) UpdateGroup(g AccessGroup) error {
 	prefixesJSON, _ := json.Marshal(g.Prefixes)
+	if g.SourceType == "" {
+		g.SourceType = SourceDrive
+	}
 	res, err := r.db.Exec(
-		`UPDATE agent_access_groups SET name = ?, prefixes_json = ?, file_filter = ?, max_files = ? WHERE id = ?`,
-		g.Name, string(prefixesJSON), g.FileFilter, g.MaxFiles, g.ID,
+		`UPDATE agent_access_groups SET name = ?, source_type = ?, telegram_group_id = ?, telegram_group_title = ?, prefixes_json = ?, file_filter = ?, max_files = ? WHERE id = ?`,
+		g.Name, g.SourceType, g.TelegramGroupID, g.TelegramGroupTitle, string(prefixesJSON), g.FileFilter, g.MaxFiles, g.ID,
 	)
 	if err != nil {
 		return err
@@ -52,16 +58,19 @@ func (r *Repository) DeleteGroup(id string) error {
 
 func (r *Repository) GetGroupByID(id string) (AccessGroup, error) {
 	row := r.db.QueryRow(
-		`SELECT id, drive_id, name, prefixes_json, file_filter, max_files, created_at
+		`SELECT id, drive_id, name, source_type, telegram_group_id, telegram_group_title, prefixes_json, file_filter, max_files, created_at
 		 FROM agent_access_groups WHERE id = ?`, id,
 	)
 	var g AccessGroup
 	var prefixesJSON, created string
-	if err := row.Scan(&g.ID, &g.DriveID, &g.Name, &prefixesJSON, &g.FileFilter, &g.MaxFiles, &created); err != nil {
+	if err := row.Scan(&g.ID, &g.DriveID, &g.Name, &g.SourceType, &g.TelegramGroupID, &g.TelegramGroupTitle, &prefixesJSON, &g.FileFilter, &g.MaxFiles, &created); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return AccessGroup{}, ErrGroupNotFound
 		}
 		return AccessGroup{}, err
+	}
+	if g.SourceType == "" {
+		g.SourceType = SourceDrive
 	}
 	_ = json.Unmarshal([]byte(prefixesJSON), &g.Prefixes)
 	if g.Prefixes == nil {
@@ -78,12 +87,12 @@ func (r *Repository) ListGroups(driveID string) ([]AccessGroup, error) {
 	)
 	if driveID != "" {
 		rows, err = r.db.Query(
-			`SELECT id, drive_id, name, prefixes_json, file_filter, max_files, created_at
+			`SELECT id, drive_id, name, source_type, telegram_group_id, telegram_group_title, prefixes_json, file_filter, max_files, created_at
 			 FROM agent_access_groups WHERE drive_id = ? ORDER BY created_at ASC`, driveID,
 		)
 	} else {
 		rows, err = r.db.Query(
-			`SELECT id, drive_id, name, prefixes_json, file_filter, max_files, created_at
+			`SELECT id, drive_id, name, source_type, telegram_group_id, telegram_group_title, prefixes_json, file_filter, max_files, created_at
 			 FROM agent_access_groups ORDER BY created_at ASC`,
 		)
 	}
@@ -96,8 +105,11 @@ func (r *Repository) ListGroups(driveID string) ([]AccessGroup, error) {
 	for rows.Next() {
 		var g AccessGroup
 		var prefixesJSON, created string
-		if err := rows.Scan(&g.ID, &g.DriveID, &g.Name, &prefixesJSON, &g.FileFilter, &g.MaxFiles, &created); err != nil {
+		if err := rows.Scan(&g.ID, &g.DriveID, &g.Name, &g.SourceType, &g.TelegramGroupID, &g.TelegramGroupTitle, &prefixesJSON, &g.FileFilter, &g.MaxFiles, &created); err != nil {
 			return nil, err
+		}
+		if g.SourceType == "" {
+			g.SourceType = SourceDrive
 		}
 		_ = json.Unmarshal([]byte(prefixesJSON), &g.Prefixes)
 		if g.Prefixes == nil {

@@ -97,7 +97,7 @@ func New(opts Options) (*App, error) {
 	authSvc := auth.NewService(authRepo, tg, driveSvc)
 	backupSvc := backup.NewService(backupRepo, filesSvc)
 	s3Svc := s3.NewService(s3Repo, driveSvc, filesSvc, kr, tempDir, opts.S3Port)
-	agentsSvc := agents.NewService(agentsRepo, filesSvc, opts.AgentRunner, opts.DataDir)
+	agentsSvc := agents.NewService(agentsRepo, filesSvc, tg, opts.AgentRunner, opts.DataDir)
 
 	router := gin.New()
 	router.Use(gin.Recovery())
