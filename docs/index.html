@@ -377,7 +377,7 @@
             an S3-compatible gateway, and read-only Access Groups for your local AI CLIs (agy, codex, claude, gemini).
           </p>
           <div class="hero-actions">
-            <a class="primary-btn" id="hero-download" href="https://github.com/vanneth-dev/tele-drive/releases/latest">
+            <a class="primary-btn" id="hero-download" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-macOS-Apple-Silicon.dmg">
               Download TeleDrive
             </a>
             <a class="secondary-link" href="#downloads">All platforms</a>
@@ -408,42 +408,42 @@ chmod +x ./drive-macOS-Apple-Silicon
             <li>
               <span class="platform-name">macOS Apple Silicon — M1/M2/M3/M4 (.dmg)</span>
               <span class="platform-file">TeleDrive-macOS-Apple-Silicon.dmg</span>
-              <a class="dl-action" id="dl-darwin-arm64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <a class="dl-action" id="dl-darwin-arm64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-macOS-Apple-Silicon.dmg">Download</a>
             </li>
             <li>
               <span class="platform-name">macOS Intel (.dmg)</span>
               <span class="platform-file">TeleDrive-macOS-Intel.dmg</span>
-              <a class="dl-action" id="dl-darwin-amd64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <a class="dl-action" id="dl-darwin-amd64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-macOS-Intel.dmg">Download</a>
             </li>
             <li>
               <span class="platform-name">Windows 11 (Setup installer)</span>
               <span class="platform-file">TeleDrive-Windows-Setup.exe</span>
-              <a class="dl-action" id="dl-windows-setup" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <a class="dl-action" id="dl-windows-setup" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-Windows-Setup.exe">Download</a>
             </li>
             <li>
               <span class="platform-name">Ubuntu / Debian (.deb installer)</span>
               <span class="platform-file">TeleDrive-Ubuntu-Debian.deb</span>
-              <a class="dl-action" id="dl-linux-deb" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <a class="dl-action" id="dl-linux-deb" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-Ubuntu-Debian.deb">Download</a>
             </li>
             <li>
               <span class="platform-name">macOS Apple Silicon (CLI binary)</span>
               <span class="platform-file">drive-macOS-Apple-Silicon</span>
-              <a class="dl-action" id="dl-darwin-arm64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <a class="dl-action" id="dl-darwin-arm64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-macOS-Apple-Silicon">Download</a>
             </li>
             <li>
               <span class="platform-name">macOS Intel (CLI binary)</span>
               <span class="platform-file">drive-macOS-Intel</span>
-              <a class="dl-action" id="dl-darwin-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <a class="dl-action" id="dl-darwin-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-macOS-Intel">Download</a>
             </li>
             <li>
               <span class="platform-name">Windows 11 (CLI binary)</span>
               <span class="platform-file">drive-Windows-x64.exe</span>
-              <a class="dl-action" id="dl-windows-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <a class="dl-action" id="dl-windows-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-Windows-x64.exe">Download</a>
             </li>
             <li>
               <span class="platform-name">Linux x64 (CLI binary)</span>
               <span class="platform-file">drive-Linux-x64</span>
-              <a class="dl-action" id="dl-linux-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest">Download</a>
+              <a class="dl-action" id="dl-linux-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-Linux-x64">Download</a>
             </li>
           </ul>
         </section>
@@ -541,7 +541,7 @@ chmod +x ./drive-macOS-Apple-Silicon
         <span>TeleDrive</span>
         <div class="footer-links">
           <a href="https://github.com/vanneth-dev/tele-drive/releases">Releases</a>
-          <a id="checksums-link" href="https://github.com/vanneth-dev/tele-drive/releases/latest">SHA-256 Checksums</a>
+          <a id="checksums-link" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/SHA256SUMS.txt">SHA-256 Checksums</a>
           <a href="https://github.com/vanneth-dev/tele-drive">Source on GitHub</a>
         </div>
       </footer>
@@ -594,6 +594,7 @@ chmod +x ./drive-macOS-Apple-Silicon
         selectOS("mac");
       }
       heroBtn.textContent = detectedLabel;
+      heroBtn.href = "https://github.com/vanneth-dev/tele-drive/releases/latest/download/" + detectedKey;
 
       fetch("https://api.github.com/repos/vanneth-dev/tele-drive/releases/latest")
         .then((r) => (r.ok ? r.json() : null))
