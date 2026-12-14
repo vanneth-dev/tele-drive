@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -226,13 +227,27 @@ func runAddFolder(args []string) error {
 	remotePrefix := fs.String("remote", "", "Cloud folder prefix to sync with (default: backups/<folder-name>)")
 	syncMode := fs.String("mode", "bidirectional", "Sync mode: bidirectional (PC <=> Cloud <=> PC) or backup (PC -> Cloud)")
 	dataDirFlag := fs.String("data-dir", "", "Override application data directory")
-	if err := fs.Parse(args); err != nil {
+
+	// Allow flags either before or after <path>, e.g. `drive add-folder TeleDrive --remote backups/shared`.
+	var flagArgs, posArgs []string
+	for i := 0; i < len(args); i++ {
+		if strings.HasPrefix(args[i], "-") {
+			flagArgs = append(flagArgs, args[i])
+			if !strings.Contains(args[i], "=") && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+		} else {
+			posArgs = append(posArgs, args[i])
+		}
+	}
+	if err := fs.Parse(flagArgs); err != nil {
 		return err
 	}
-	if fs.NArg() < 1 {
+	if len(posArgs) < 1 {
 		return errors.New("usage: drive add-folder <path> [--remote <cloud-prefix>] [--mode bidirectional|backup] [--drive <drive-id>]")
 	}
-	folderPath := fs.Arg(0)
+	folderPath := posArgs[0]
 
 	dataDir, err := resolveDataDir(*dataDirFlag)
 	if err != nil {

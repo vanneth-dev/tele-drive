@@ -177,4 +177,13 @@ func TestBidirectionalSyncBetweenTwoPCs(t *testing.T) {
 	if !foundConflict {
 		t.Fatalf("expected conflict copy preserving pc2 edit in %s", pc2Dir)
 	}
+
+	// 5. Re-approving an already approved local folder updates remote prefix/mode idempotently (no UNIQUE constraint error)
+	updatedFolder, err := pc1App.BackupSvc.ApproveFolderWithOptions(drivePC1.ID, pc1Dir, "backups/renamed-shared", backup.SyncModeBidirectional)
+	if err != nil {
+		t.Fatalf("re-ApproveFolderWithOptions failed: %v", err)
+	}
+	if updatedFolder.ID != pc1Folder.ID || updatedFolder.RemotePrefix != "backups/renamed-shared" {
+		t.Fatalf("expected same folder ID %s with updated remote prefix, got %+v", pc1Folder.ID, updatedFolder)
+	}
 }

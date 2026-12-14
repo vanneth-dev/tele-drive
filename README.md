@@ -5,7 +5,7 @@ Cross-platform local Telegram Drive with streaming `age` encryption, always-on b
 ## Features
 
 - **Encrypted Telegram Storage:** Files and metadata encrypt in a bounded stream using `age` before upload; keys stay in your OS Keyring with a passphrase recovery envelope in your private channel.
-- **Always-On Background Two-Way Sync (`PC ⇔ Cloud ⇔ PC`):** Install the background service once (`drive service install`), approve a folder (`drive add-folder /path/to/my/folder --remote backups/shared`), and just drop files or folders in—TeleDrive watches and syncs automatically without keeping a terminal open.
+- **Always-On Background Two-Way Sync (`PC ⇔ Cloud ⇔ PC`):** Install the background service once (`drive service install`), approve a folder (`drive add-folder --remote backups/shared /path/to/my/folder`), and just drop files or folders in—TeleDrive watches and syncs automatically without keeping a terminal open.
 - **Telegram Group Access for Local AI CLIs:** Connect your Telegram groups (read-only messages & photos) or Drive folders to your locally installed `agy`, `codex`, `claude`, or `gemini` CLI in the **AI Assistant** tab.
 - **S3-Compatible Gateway:** Connect apps, AWS CLI, or `rclone` to `127.0.0.1:9000` with SigV4 credentials.
 - **SQLite or PostgreSQL via `.env`:** Runs zero-config on SQLite by default, or switch to PostgreSQL and custom ports via `drive config edit` or the Web UI **Settings** page.
@@ -24,11 +24,14 @@ Download the installer (`TeleDrive-*`) or standalone binary (`drive-*`) for your
 To keep `backups/shared` syncing automatically whenever you drop a file or folder into your local folder (even after reboot, with no terminal window needed):
 
 ```bash
-# 1. Approve your local folder (use the same --remote on PC(1) and PC(2))
-drive add-folder /path/to/my/folder --remote backups/shared
+# 1. Approve your local folder (use the same --remote on PC(1) and PC(2); re-running updates --remote/--mode)
+drive add-folder --remote backups/shared /path/to/my/folder
 
 # 2. Install & start the background service (systemd on Linux, LaunchAgent on macOS, HKCU Run on Windows)
 drive service install
+
+# Open the running background TeleDrive Web UI (reuses its local login token)
+drive open
 
 # Check background status anytime
 drive service status
@@ -74,6 +77,7 @@ Personal settings (`.env`), the SQLite database (`teledrive.sqlite`), and backup
 
 ```bash
 drive [serve] [--port 8765] [--s3-port 9000] [--data-dir <dir>] [--no-browser] [--no-setup]
+drive open [--no-browser] [--data-dir <dir>]
 drive service <install|uninstall|status|start|stop> [--data-dir <dir>]
 drive stop [--data-dir <dir>]
 drive --version
@@ -81,7 +85,7 @@ drive update [--check] [--yes]
 drive uninstall [--yes] [--purge-data]
 drive setup [--data-dir <dir>]
 drive config [edit|show|path|set KEY=VALUE] [--data-dir <dir>]
-drive add-folder <path> [--remote <cloud-prefix>] [--mode bidirectional|backup] [--drive <drive-id>]
+drive add-folder [--remote <cloud-prefix>] [--mode bidirectional|backup] [--drive <drive-id>] <path>
 drive s3 create-key [--label <name>]
 drive s3 list-keys
 drive s3 revoke-key <access-key-id>

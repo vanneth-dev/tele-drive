@@ -59,7 +59,7 @@ export const BackupPanel: React.FC = () => {
       <div className="notice">
         Approve a local folder on each PC using the same <code>--remote</code> cloud folder to keep PC(1) ⇔ Cloud ⇔ PC(2) in sync:
         <pre style={{ marginTop: 8, marginBottom: 0 }}>
-          drive add-folder /path/to/your/folder --remote backups/shared
+          drive add-folder --remote backups/shared /path/to/your/folder
         </pre>
       </div>
       {err && <div className="error-box">{err}</div>}

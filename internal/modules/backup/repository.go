@@ -98,10 +98,15 @@ func (r *Repository) Delete(id string) error {
 }
 
 func (r *Repository) GetByID(id string) (Folder, error) {
-	row := r.db.QueryRow(
-		`SELECT id, drive_id, local_path, remote_prefix, sync_mode, schedule_interval_sec, exclusions_json, enabled, last_sync_at, created_at
-		 FROM backup_folders WHERE id = ?`, id,
-	)
+	return r.getByQuery(`SELECT id, drive_id, local_path, remote_prefix, sync_mode, schedule_interval_sec, exclusions_json, enabled, last_sync_at, created_at FROM backup_folders WHERE id = ?`, id)
+}
+
+func (r *Repository) GetByLocalPath(localPath string) (Folder, error) {
+	return r.getByQuery(`SELECT id, drive_id, local_path, remote_prefix, sync_mode, schedule_interval_sec, exclusions_json, enabled, last_sync_at, created_at FROM backup_folders WHERE local_path = ?`, localPath)
+}
+
+func (r *Repository) getByQuery(query, arg string) (Folder, error) {
+	row := r.db.QueryRow(query, arg)
 	var f Folder
 	var excl string
 	var en int

@@ -461,7 +461,7 @@ chmod +x ./drive-macOS-Apple-Silicon
             <div class="cap">
               <h3>Two-way PC ⇔ Cloud ⇔ PC sync</h3>
               <p>
-                Link folders across machines with <code>drive add-folder &lt;path&gt; --remote backups/work</code>.
+                Link folders across machines with <code>drive add-folder --remote backups/shared &lt;path&gt;</code>.
                 Edits and deletes sync safely with conflict copies and full version history.
               </p>
             </div>
@@ -501,9 +501,10 @@ chmod +x ./drive-macOS-Apple-Silicon
             <div class="cap">
               <h3>Run in the background</h3>
               <p>
-                Approve your folder once (<code>drive add-folder /path/to/my/folder --remote backups/shared</code>)
-                and enable always-on sync with <code>drive service install</code>. Drop any file or folder in and
-                it syncs automatically on Linux (systemd), macOS (LaunchAgent), and Windows (sign-in startup).
+                Approve your folder once (<code>drive add-folder --remote backups/shared /path/to/my/folder</code>)
+                and enable always-on sync with <code>drive service install</code> (open the Web UI anytime with
+                <code>drive open</code>). Drop any file or folder in and it syncs automatically on Linux
+                (systemd), macOS (LaunchAgent), and Windows (sign-in startup).
               </p>
             </div>
             <div class="cap">

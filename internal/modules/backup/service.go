@@ -67,12 +67,29 @@ func (s *Service) ApproveFolderWithOptions(driveID, localPath, remotePrefix, syn
 	if _, err := platform.ValidateRelativePath(cleanPrefix); err != nil {
 		return Folder{}, fmt.Errorf("invalid remote prefix %q: %w", remotePrefix, err)
 	}
+	mode := normalizeSyncMode(syncMode)
+
+	// If this folder was already approved, update its cloud prefix / sync mode / enabled state idempotently.
+	if existing, err := s.repo.GetByLocalPath(resolved); err == nil {
+		if err := s.repo.UpdateConfig(existing.ID, existing.ScheduleIntervalSec, existing.Exclusions, true, mode, cleanPrefix); err != nil {
+			return Folder{}, err
+		}
+		updated, err := s.repo.GetByID(existing.ID)
+		if err != nil {
+			return Folder{}, err
+		}
+		s.watchDirectory(resolved)
+		return updated, nil
+	} else if !errors.Is(err, ErrFolderNotFound) {
+		return Folder{}, err
+	}
+
 	f := Folder{
 		ID:                  uuid.NewString(),
 		DriveID:             driveID,
 		LocalPath:           resolved,
 		RemotePrefix:        cleanPrefix,
-		SyncMode:            normalizeSyncMode(syncMode),
+		SyncMode:            mode,
 		ScheduleIntervalSec: 300,
 		Exclusions:          []string{".DS_Store", "*.tmp", ".git"},
 		Enabled:             true,
