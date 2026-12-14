@@ -36,6 +36,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "serve":
 		return runServe(args[1:])
+	case "open", "url":
+		return runOpen(args[1:])
 	case "stop":
 		return runStop(args[1:])
 	case "service":
@@ -72,6 +74,7 @@ func printUsage() {
 
 Usage:
   drive [serve] [--port 8765] [--s3-port 9000] [--data-dir <dir>] [--no-browser] [--no-setup]
+  drive open [--no-browser] [--data-dir <dir>]
   drive service <install|uninstall|status|start|stop> [--data-dir <dir>]
   drive stop [--data-dir <dir>]
   drive --version
@@ -131,9 +134,19 @@ func runServe(args []string) error {
 		return err
 	}
 
+	// If TeleDrive is already running in the background for this dataDir, reuse it and open its local token URL!
+	if rt, ok := readRunningRuntime(dataDir); ok {
+		fmt.Printf("TeleDrive is already running in the background (PID %d) on http://127.0.0.1:%d\n", rt.PID, rt.Port)
+		fmt.Printf("Open this URL to sign in locally:\n  %s\n", rt.BootstrapURL)
+		if !*noBrowser {
+			_ = platform.OpenBrowser(rt.BootstrapURL)
+		}
+		return nil
+	}
+
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", resolvedPort))
 	if err != nil {
-		return fmt.Errorf("failed to bind 127.0.0.1:%d: %w (tip: run `drive env set PORT=8766` or `drive setup`)", resolvedPort, err)
+		return fmt.Errorf("failed to bind 127.0.0.1:%d: %w (tip: run `drive config set PORT=8766` or `drive setup`)", resolvedPort, err)
 	}
 	actualPort := ln.Addr().(*net.TCPAddr).Port
 
@@ -151,8 +164,9 @@ func runServe(args []string) error {
 	}
 	fmt.Printf("Database driver: %s\n", dbCfg.Type)
 
-	_ = writePIDFile(dataDir)
-	defer removePIDFile(dataDir)
+	bootstrapURL := fmt.Sprintf("http://127.0.0.1:%d/api/auth/bootstrap?token=%s", actualPort, application.AuthRepo.BootstrapToken())
+	_ = writeRuntimeState(dataDir, actualPort, bootstrapURL)
+	defer removeRuntimeState(dataDir)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -169,7 +183,6 @@ func runServe(args []string) error {
 		ReadHeaderTimeout: 30 * time.Second,
 	}
 
-	bootstrapURL := fmt.Sprintf("http://127.0.0.1:%d/api/auth/bootstrap?token=%s", actualPort, application.AuthRepo.BootstrapToken())
 	fmt.Printf("TeleDrive is running on http://127.0.0.1:%d\n", actualPort)
 	fmt.Printf("Open this URL to sign in locally:\n  %s\n", bootstrapURL)
 	fmt.Printf("Closing the browser tab keeps active backups running.\n")

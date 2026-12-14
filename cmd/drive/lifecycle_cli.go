@@ -20,6 +20,7 @@ import (
 	"time"
 
 	localdrive "localdrive"
+	"localdrive/internal/platform"
 )
 
 const githubRepo = "vanneth-dev/tele-drive"
@@ -54,16 +55,88 @@ func detectInstallKind(execPath string) installKind {
 	return installStandalone
 }
 
+type runtimeState struct {
+	PID          int    `json:"pid"`
+	Port         int    `json:"port"`
+	BootstrapURL string `json:"bootstrapUrl"`
+}
+
 func pidFilePath(dataDir string) string {
 	return filepath.Join(dataDir, "teledrive.pid")
 }
 
-func writePIDFile(dataDir string) error {
-	return os.WriteFile(pidFilePath(dataDir), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
+func runtimeFilePath(dataDir string) string {
+	return filepath.Join(dataDir, "runtime.json")
+}
+
+func writeRuntimeState(dataDir string, port int, bootstrapURL string) error {
+	_ = os.WriteFile(pidFilePath(dataDir), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
+	b, err := json.Marshal(runtimeState{
+		PID:          os.Getpid(),
+		Port:         port,
+		BootstrapURL: bootstrapURL,
+	})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(runtimeFilePath(dataDir), b, 0o600)
+}
+
+func removeRuntimeState(dataDir string) {
+	_ = os.Remove(pidFilePath(dataDir))
+	_ = os.Remove(runtimeFilePath(dataDir))
+}
+
+func readRunningRuntime(dataDir string) (runtimeState, bool) {
+	b, err := os.ReadFile(runtimeFilePath(dataDir))
+	if err != nil {
+		return runtimeState{}, false
+	}
+	var st runtimeState
+	if err := json.Unmarshal(b, &st); err != nil || st.PID <= 0 || st.Port <= 0 || st.BootstrapURL == "" {
+		return runtimeState{}, false
+	}
+	if !isProcessAlive(st.PID) {
+		removeRuntimeState(dataDir)
+		return runtimeState{}, false
+	}
+	client := &http.Client{Timeout: 1200 * time.Millisecond}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/auth/status", st.Port))
+	if err != nil {
+		return runtimeState{}, false
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return runtimeState{}, false
+	}
+	return st, true
+}
+
+func runOpen(args []string) error {
+	fs := flag.NewFlagSet("open", flag.ContinueOnError)
+	dataDirFlag := fs.String("data-dir", "", "Override application data directory")
+	noBrowser := fs.Bool("no-browser", false, "Print login URL without opening browser")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	dataDir, err := resolveDataDir(*dataDirFlag)
+	if err != nil {
+		return err
+	}
+	rt, ok := readRunningRuntime(dataDir)
+	if !ok {
+		return errors.New("TeleDrive is not currently running (start it with `drive serve` or `drive service start`)")
+	}
+	fmt.Printf("TeleDrive is running in the background (PID %d) on http://127.0.0.1:%d\n", rt.PID, rt.Port)
+	fmt.Printf("Open this URL to sign in locally:\n  %s\n", rt.BootstrapURL)
+	if !*noBrowser {
+		_ = platform.OpenBrowser(rt.BootstrapURL)
+	}
+	return nil
 }
 
 func removePIDFile(dataDir string) {
-	_ = os.Remove(pidFilePath(dataDir))
+	removeRuntimeState(dataDir)
 }
 
 func readRunningPID(dataDir string) (int, bool) {

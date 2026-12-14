@@ -267,6 +267,9 @@ func statusBackgroundService(dataDir string) error {
 	pid, alive := readRunningPID(dataDir)
 	if alive {
 		fmt.Printf("Status: running (PID %d)\n", pid)
+		if rt, ok := readRunningRuntime(dataDir); ok {
+			fmt.Printf("Web UI: http://127.0.0.1:%d (run `drive open` to launch in browser)\n", rt.Port)
+		}
 	} else {
 		fmt.Println("Status: stopped")
 	}
