@@ -224,6 +224,7 @@ type githubRelease struct {
 	HTMLURL string `json:"html_url"`
 	Assets  []struct {
 		Name               string `json:"name"`
+		URL                string `json:"url"`
 		BrowserDownloadURL string `json:"browser_download_url"`
 	} `json:"assets"`
 }
@@ -293,6 +294,7 @@ func runUpdate(args []string) error {
 	if err != nil {
 		return err
 	}
+	loadAppEnv(dataDir)
 	execPath, err := os.Executable()
 	if err != nil {
 		return err
@@ -304,14 +306,28 @@ func runUpdate(args []string) error {
 	current := localdrive.Version()
 	fmt.Printf("Installed: TeleDrive %s (%s/%s, method: %s)\n", current, runtime.GOOS, runtime.GOARCH, kind)
 
+	ghToken := strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
+	if ghToken == "" {
+		ghToken = strings.TrimSpace(os.Getenv("GH_TOKEN"))
+	}
+
 	client := &http.Client{Timeout: 30 * time.Second}
 	req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/repos/"+githubRepo+"/releases/latest", nil)
 	req.Header.Set("User-Agent", "TeleDrive/"+current)
+	if ghToken != "" {
+		req.Header.Set("Authorization", "Bearer "+ghToken)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to check GitHub Releases: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		if ghToken == "" {
+			return fmt.Errorf("no public release found (HTTP 404): either %s is a Private repository (set GITHUB_TOKEN or make the repo Public on GitHub) or the latest release workflow is still building", githubRepo)
+		}
+		return fmt.Errorf("no published release found in %s (HTTP 404); wait for the Release workflow to finish", githubRepo)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("GitHub Releases API returned HTTP %d", resp.StatusCode)
 	}
@@ -336,11 +352,15 @@ func runUpdate(args []string) error {
 
 	var assetURL, sumsURL string
 	for _, a := range rel.Assets {
+		dl := a.BrowserDownloadURL
+		if ghToken != "" && a.URL != "" {
+			dl = a.URL
+		}
 		if a.Name == assetName {
-			assetURL = a.BrowserDownloadURL
+			assetURL = dl
 		}
 		if a.Name == "SHA256SUMS.txt" {
-			sumsURL = a.BrowserDownloadURL
+			sumsURL = dl
 		}
 	}
 	if assetURL == "" {
@@ -369,13 +389,13 @@ func runUpdate(args []string) error {
 
 	downloadPath := filepath.Join(tmpDir, assetName)
 	fmt.Printf("Downloading %s...\n", assetName)
-	if err := downloadFile(client, assetURL, downloadPath); err != nil {
+	if err := downloadFile(client, assetURL, downloadPath, ghToken); err != nil {
 		return err
 	}
 
 	if sumsURL != "" {
 		sumsPath := filepath.Join(tmpDir, "SHA256SUMS.txt")
-		if err := downloadFile(client, sumsURL, sumsPath); err != nil {
+		if err := downloadFile(client, sumsURL, sumsPath, ghToken); err != nil {
 			return fmt.Errorf("failed to download SHA256SUMS.txt: %w", err)
 		}
 		if err := verifyFileSHA256(downloadPath, assetName, sumsPath); err != nil {
@@ -420,8 +440,16 @@ func runUpdate(args []string) error {
 	}
 }
 
-func downloadFile(client *http.Client, url, dest string) error {
-	resp, err := client.Get(url)
+func downloadFile(client *http.Client, url, dest, ghToken string) error {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	if ghToken != "" && strings.Contains(url, "api.github.com/") {
+		req.Header.Set("Authorization", "Bearer "+ghToken)
+		req.Header.Set("Accept", "application/octet-stream")
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -521,6 +549,7 @@ func runUninstall(args []string) error {
 	if err != nil {
 		return err
 	}
+	loadAppEnv(dataDir)
 	execPath, err := os.Executable()
 	if err != nil {
 		return err
