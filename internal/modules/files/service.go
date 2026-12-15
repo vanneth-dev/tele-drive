@@ -720,6 +720,30 @@ func (s *Service) Trash(ctx context.Context, driveID, fileID string) (FileEntry,
 		Timestamp: now,
 	}
 	_ = s.commitManifest(ctx, d, fmt.Sprintf("%strash.%s.%d.json", manifestPrefix, entry.ID, now.UnixNano()), manifest)
+
+	if entry.IsFolder {
+		if descendants, err := s.repo.ListAllEntriesByPrefix(driveID, entry.FullPath+"/"); err == nil {
+			for _, child := range descendants {
+				if child.Trashed {
+					continue
+				}
+				child.Trashed = true
+				child.TrashedAt = entry.TrashedAt
+				child.UpdatedAt = now
+				if err := s.repo.UpsertFile(child); err == nil {
+					childManifest := RemoteManifest{
+						Schema:    1,
+						Event:     "trash",
+						FileID:    child.ID,
+						FullPath:  child.FullPath,
+						Encrypted: d.Encrypted,
+						Timestamp: now,
+					}
+					_ = s.commitManifest(ctx, d, fmt.Sprintf("%strash.%s.%d.json", manifestPrefix, child.ID, now.UnixNano()), childManifest)
+				}
+			}
+		}
+	}
 	return entry, nil
 }
 
@@ -751,6 +775,33 @@ func (s *Service) RestoreFromTrash(ctx context.Context, driveID, fileID string) 
 		Timestamp: now,
 	}
 	_ = s.commitManifest(ctx, d, fmt.Sprintf("%srestore.%s.%d.json", manifestPrefix, entry.ID, now.UnixNano()), manifest)
+
+	if entry.IsFolder {
+		if descendants, err := s.repo.ListAllEntriesByPrefix(driveID, entry.FullPath+"/"); err == nil {
+			for _, child := range descendants {
+				if !child.Trashed {
+					continue
+				}
+				if _, conflict := s.repo.GetByPath(driveID, child.FullPath, false); conflict == nil {
+					continue
+				}
+				child.Trashed = false
+				child.TrashedAt = ""
+				child.UpdatedAt = now
+				if err := s.repo.UpsertFile(child); err == nil {
+					childManifest := RemoteManifest{
+						Schema:    1,
+						Event:     "restore",
+						FileID:    child.ID,
+						FullPath:  child.FullPath,
+						Encrypted: d.Encrypted,
+						Timestamp: now,
+					}
+					_ = s.commitManifest(ctx, d, fmt.Sprintf("%srestore.%s.%d.json", manifestPrefix, child.ID, now.UnixNano()), childManifest)
+				}
+			}
+		}
+	}
 	return entry, nil
 }
 
@@ -763,11 +814,29 @@ func (s *Service) PermanentDelete(ctx context.Context, driveID, fileID string) e
 	if err != nil {
 		return err
 	}
-	versions, err := s.repo.ListVersions(driveID, fileID)
+	if entry.IsFolder {
+		if descendants, err := s.repo.ListAllEntriesByPrefix(driveID, entry.FullPath+"/"); err == nil {
+			for _, child := range descendants {
+				if !child.IsFolder {
+					_ = s.permanentDeleteSingle(ctx, d, child)
+				}
+			}
+			for _, child := range descendants {
+				if child.IsFolder {
+					_ = s.permanentDeleteSingle(ctx, d, child)
+				}
+			}
+		}
+	}
+	return s.permanentDeleteSingle(ctx, d, entry)
+}
+
+func (s *Service) permanentDeleteSingle(ctx context.Context, d drive.Drive, entry FileEntry) error {
+	versions, err := s.repo.ListVersions(d.ID, entry.ID)
 	if err != nil {
 		return err
 	}
-	stillUsed, err := s.repo.ReferencedChunkKeys(driveID, fileID)
+	stillUsed, err := s.repo.ReferencedChunkKeys(d.ID, entry.ID)
 	if err != nil {
 		return err
 	}
@@ -805,7 +874,7 @@ func (s *Service) PermanentDelete(ctx context.Context, driveID, fileID string) e
 	if err := s.tg.DeleteObjects(ctx, d.ChannelID, keysToDelete); err != nil {
 		return err
 	}
-	return s.repo.HardDeleteFile(driveID, fileID, orphanChunks)
+	return s.repo.HardDeleteFile(d.ID, entry.ID, orphanChunks)
 }
 
 func (s *Service) RebuildFromRemote(ctx context.Context, d drive.Drive) (int, error) {
@@ -944,11 +1013,29 @@ func (s *Service) RebuildFromRemote(ctx context.Context, d drive.Drive) (int, er
 				}
 			}
 		case "trash":
-			if existing, err := s.repo.GetByID(d.ID, resolveID(manifest.FileID)); err == nil {
+			existing, err := s.repo.GetByID(d.ID, resolveID(manifest.FileID))
+			if err != nil && manifest.FullPath != "" {
+				if clean, pErr := platform.ValidateRelativePath(manifest.FullPath); pErr == nil {
+					existing, err = s.repo.GetByPath(d.ID, clean, false)
+				}
+			}
+			if err == nil {
 				existing.Trashed = true
 				existing.TrashedAt = manifest.Timestamp.Format(time.RFC3339Nano)
 				existing.UpdatedAt = manifest.Timestamp
 				_ = s.repo.UpsertFile(existing)
+				if existing.IsFolder {
+					if descendants, dErr := s.repo.ListAllEntriesByPrefix(d.ID, existing.FullPath+"/"); dErr == nil {
+						for _, child := range descendants {
+							if !child.Trashed {
+								child.Trashed = true
+								child.TrashedAt = existing.TrashedAt
+								child.UpdatedAt = manifest.Timestamp
+								_ = s.repo.UpsertFile(child)
+							}
+						}
+					}
+				}
 			}
 		case "restore":
 			if existing, err := s.repo.GetByID(d.ID, resolveID(manifest.FileID)); err == nil {
@@ -957,6 +1044,20 @@ func (s *Service) RebuildFromRemote(ctx context.Context, d drive.Drive) (int, er
 					existing.TrashedAt = ""
 					existing.UpdatedAt = manifest.Timestamp
 					_ = s.repo.UpsertFile(existing)
+					if existing.IsFolder {
+						if descendants, dErr := s.repo.ListAllEntriesByPrefix(d.ID, existing.FullPath+"/"); dErr == nil {
+							for _, child := range descendants {
+								if child.Trashed {
+									if _, cConflict := s.repo.GetByPath(d.ID, child.FullPath, false); cConflict != nil {
+										child.Trashed = false
+										child.TrashedAt = ""
+										child.UpdatedAt = manifest.Timestamp
+										_ = s.repo.UpsertFile(child)
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 		}

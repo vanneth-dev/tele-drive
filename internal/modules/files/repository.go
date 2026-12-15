@@ -108,7 +108,7 @@ func (r *Repository) ListAllActive(driveID string) ([]FileEntry, error) {
 func (r *Repository) ListAllActiveFilesByPrefix(driveID, prefix string) ([]FileEntry, error) {
 	rows, err := r.db.Query(
 		`SELECT id, drive_id, parent_path, name, full_path, is_folder, size, hash, mime_type, current_version_id, trashed, trashed_at, created_at, updated_at
-		 FROM files WHERE drive_id = ? AND trashed = 0 AND is_folder = 0 AND full_path LIKE ? ORDER BY full_path ASC`,
+		 FROM files WHERE drive_id = ? AND trashed = 0 AND is_folder = 0 AND full_path LIKE ? ESCAPE '\' ORDER BY full_path ASC`,
 		driveID, escapeLike(prefix)+"%",
 	)
 	if err != nil {
@@ -121,7 +121,20 @@ func (r *Repository) ListAllActiveFilesByPrefix(driveID, prefix string) ([]FileE
 func (r *Repository) ListAllFilesByPrefixIncludingTrashed(driveID, prefix string) ([]FileEntry, error) {
 	rows, err := r.db.Query(
 		`SELECT id, drive_id, parent_path, name, full_path, is_folder, size, hash, mime_type, current_version_id, trashed, trashed_at, created_at, updated_at
-		 FROM files WHERE drive_id = ? AND is_folder = 0 AND full_path LIKE ? ORDER BY full_path ASC`,
+		 FROM files WHERE drive_id = ? AND is_folder = 0 AND full_path LIKE ? ESCAPE '\' ORDER BY full_path ASC`,
+		driveID, escapeLike(prefix)+"%",
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return r.scanFiles(rows)
+}
+
+func (r *Repository) ListAllEntriesByPrefix(driveID, prefix string) ([]FileEntry, error) {
+	rows, err := r.db.Query(
+		`SELECT id, drive_id, parent_path, name, full_path, is_folder, size, hash, mime_type, current_version_id, trashed, trashed_at, created_at, updated_at
+		 FROM files WHERE drive_id = ? AND full_path LIKE ? ESCAPE '\' ORDER BY is_folder ASC, full_path DESC`,
 		driveID, escapeLike(prefix)+"%",
 	)
 	if err != nil {

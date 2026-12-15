@@ -187,3 +187,119 @@ func TestBidirectionalSyncBetweenTwoPCs(t *testing.T) {
 		t.Fatalf("expected same folder ID %s with updated remote prefix, got %+v", pc1Folder.ID, updatedFolder)
 	}
 }
+
+func TestCloudPermanentDeleteAndFolderDeletePropagateToSyncedDevices(t *testing.T) {
+	ctx := context.Background()
+	sharedCloud := telegram.NewFakeClient()
+
+	macApp, err := app.New(app.Options{
+		DataDir:  t.TempDir(),
+		Port:     8767,
+		Keyring:  newMemKeyring(),
+		Telegram: sharedCloud,
+	})
+	if err != nil {
+		t.Fatalf("mac app.New: %v", err)
+	}
+	defer macApp.Close(ctx)
+
+	if err := sharedCloud.Start(ctx, 12345, "0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := sharedCloud.LoginPhone(ctx, "+15551234567"); err != nil {
+		t.Fatalf("LoginPhone: %v", err)
+	}
+	if err := sharedCloud.LoginCode(ctx, "12345"); err != nil {
+		t.Fatalf("LoginCode: %v", err)
+	}
+	ch, macDrive, err := macApp.AuthSvc.CreateChannel(ctx, "TeleDrive Smart Delete Cloud")
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+
+	linuxApp, err := app.New(app.Options{
+		DataDir:  t.TempDir(),
+		Port:     8768,
+		Keyring:  newMemKeyring(),
+		Telegram: sharedCloud,
+	})
+	if err != nil {
+		t.Fatalf("linux app.New: %v", err)
+	}
+	defer linuxApp.Close(ctx)
+
+	_, linuxDrive, err := linuxApp.AuthSvc.SelectChannel(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("SelectChannel: %v", err)
+	}
+
+	macDir := t.TempDir()
+	linuxDir := t.TempDir()
+
+	macFolder, err := macApp.BackupSvc.ApproveFolderWithOptions(macDrive.ID, macDir, "backups/TeleDrive", backup.SyncModeBidirectional)
+	if err != nil {
+		t.Fatalf("mac ApproveFolderWithOptions: %v", err)
+	}
+	linuxFolder, err := linuxApp.BackupSvc.ApproveFolderWithOptions(linuxDrive.ID, linuxDir, "backups/TeleDrive", backup.SyncModeBidirectional)
+	if err != nil {
+		t.Fatalf("linux ApproveFolderWithOptions: %v", err)
+	}
+
+	// Create files on Mac: one standalone file + one inside a subfolder
+	if err := os.WriteFile(filepath.Join(macDir, "report.txt"), []byte("v1 report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(macDir, "album"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(macDir, "album", "pic1.jpg"), []byte("pic1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if res, err := macApp.BackupSvc.SyncFolder(ctx, macFolder.ID); err != nil || res.Uploaded != 2 {
+		t.Fatalf("mac initial sync: res=%+v err=%v", res, err)
+	}
+	if res, err := linuxApp.BackupSvc.SyncFolder(ctx, linuxFolder.ID); err != nil || res.Downloaded != 2 {
+		t.Fatalf("linux initial sync: res=%+v err=%v", res, err)
+	}
+
+	// 1. Permanently delete report.txt from Cloud (no trash tombstone remains!) -> Linux must delete it, NOT resurrect it!
+	reportEntry, err := macApp.FilesSvc.GetByPath(macDrive.ID, "backups/TeleDrive/report.txt")
+	if err != nil {
+		t.Fatalf("GetByPath report.txt: %v", err)
+	}
+	if err := macApp.FilesSvc.PermanentDelete(ctx, macDrive.ID, reportEntry.ID); err != nil {
+		t.Fatalf("PermanentDelete report.txt: %v", err)
+	}
+
+	resLinux, err := linuxApp.BackupSvc.SyncFolder(ctx, linuxFolder.ID)
+	if err != nil || resLinux.Deleted != 1 || resLinux.Uploaded != 0 {
+		t.Fatalf("expected linux to delete permanently-removed cloud file (not re-upload): res=%+v err=%v", resLinux, err)
+	}
+	if _, err := os.Stat(filepath.Join(linuxDir, "report.txt")); !os.IsNotExist(err) {
+		t.Fatalf("expected report.txt to be removed on linux, stat err=%v", err)
+	}
+	if _, err := linuxApp.FilesSvc.GetByPath(linuxDrive.ID, "backups/TeleDrive/report.txt"); err == nil {
+		t.Fatalf("report.txt was resurrected in cloud!")
+	}
+
+	// 2. Trash the entire "album" folder in Cloud Web UI -> Linux must delete album/pic1.jpg AND prune empty album dir!
+	albumFolder, err := macApp.FilesSvc.GetByPath(macDrive.ID, "backups/TeleDrive/album")
+	if err != nil {
+		t.Fatalf("GetByPath album folder: %v", err)
+	}
+	if _, err := macApp.FilesSvc.Trash(ctx, macDrive.ID, albumFolder.ID); err != nil {
+		t.Fatalf("Trash album folder: %v", err)
+	}
+
+	resLinux, err = linuxApp.BackupSvc.SyncFolder(ctx, linuxFolder.ID)
+	if err != nil || resLinux.Deleted != 1 || resLinux.Uploaded != 0 {
+		t.Fatalf("expected linux to delete trashed folder contents: res=%+v err=%v", resLinux, err)
+	}
+	if _, err := os.Stat(filepath.Join(linuxDir, "album", "pic1.jpg")); !os.IsNotExist(err) {
+		t.Fatalf("expected album/pic1.jpg to be removed on linux, stat err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(linuxDir, "album")); !os.IsNotExist(err) {
+		t.Fatalf("expected empty album folder to be pruned on linux, stat err=%v", err)
+	}
+}

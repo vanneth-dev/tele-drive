@@ -316,7 +316,9 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 
 	// In bidirectional mode, first pull the latest cloud state so changes from other PCs are visible.
 	if mode == SyncModeBidirectional {
-		_, _ = s.filesSvc.SyncFromRemote(ctx, folder.DriveID)
+		if _, err := s.filesSvc.SyncFromRemote(ctx, folder.DriveID); err != nil {
+			return res, fmt.Errorf("sync from cloud failed: %w", err)
+		}
 	}
 
 	localFiles := make(map[string]localFileInfo)
@@ -413,12 +415,11 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 	}
 
 	// Bidirectional sync mode (PC(1) <=> Cloud <=> PC(2))
-	allRemote, err := s.filesSvc.ListByPrefixIncludingTrashed(folder.DriveID, rootPrefix+"/")
+	allRemote, err := s.filesSvc.ListByPrefix(folder.DriveID, rootPrefix+"/")
 	if err != nil {
 		return res, err
 	}
 	remoteActive := make(map[string]files.FileEntry)
-	remoteTrashed := make(map[string]files.FileEntry)
 	prefixSlash := rootPrefix + "/"
 	for _, rf := range allRemote {
 		if !strings.HasPrefix(rf.FullPath, prefixSlash) {
@@ -428,13 +429,7 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 		if relSlash == "" || isExcluded(relSlash, path.Base(relSlash), folder.Exclusions) {
 			continue
 		}
-		if rf.Trashed {
-			if prev, ok := remoteTrashed[relSlash]; !ok || rf.UpdatedAt.After(prev.UpdatedAt) {
-				remoteTrashed[relSlash] = rf
-			}
-		} else {
-			remoteActive[relSlash] = rf
-		}
+		remoteActive[relSlash] = rf
 	}
 
 	baseline, err := s.repo.ListSyncState(folder.ID)
@@ -546,13 +541,14 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 			}
 
 		case hasLocal && !hasRemote:
-			_, wasTrashedRemotely := remoteTrashed[relSlash]
-			if hasBase && base.LastHash == lf.hash && wasTrashedRemotely {
-				// Another PC deleted (trashed) this file and local has no unsynced edits -> remove locally
+			if hasBase && base.LastHash == lf.hash {
+				// File was previously synced and is now gone from Cloud (trashed, permanently deleted,
+				// or moved/renamed in Cloud or on another device) with no unsynced local edits -> remove locally.
 				if err := os.Remove(lf.absPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 					res.Errors++
 					continue
 				}
+				pruneEmptyParentDirs(filepath.Dir(lf.absPath), folder.LocalPath)
 				_ = s.repo.DeleteSyncState(folder.ID, relSlash)
 				res.Deleted++
 			} else {
@@ -652,6 +648,21 @@ func (s *Service) downloadRemoteFile(ctx context.Context, folder Folder, relSlas
 	}
 	cleanup = false
 	return nil
+}
+
+func pruneEmptyParentDirs(dir, stopRoot string) {
+	cleanRoot := filepath.Clean(stopRoot)
+	cur := filepath.Clean(dir)
+	for cur != cleanRoot && strings.HasPrefix(cur, cleanRoot+string(os.PathSeparator)) {
+		entries, err := os.ReadDir(cur)
+		if err != nil || len(entries) > 0 {
+			return
+		}
+		if err := os.Remove(cur); err != nil {
+			return
+		}
+		cur = filepath.Dir(cur)
+	}
 }
 
 func saveConflictCopy(srcAbs string) error {
