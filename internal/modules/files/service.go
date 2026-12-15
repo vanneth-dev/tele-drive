@@ -657,6 +657,9 @@ func (s *Service) Rename(ctx context.Context, driveID, fileID, newPath string) (
 	if cleanNew == entry.FullPath {
 		return entry, nil
 	}
+	if entry.IsFolder && strings.HasPrefix(cleanNew, entry.FullPath+"/") {
+		return FileEntry{}, errors.New("cannot move a folder into itself")
+	}
 	if _, err := s.repo.GetByPath(driveID, cleanNew, false); err == nil {
 		return FileEntry{}, ErrAlreadyExists
 	}
@@ -674,6 +677,7 @@ func (s *Service) Rename(ctx context.Context, driveID, fileID, newPath string) (
 		}
 	}
 
+	oldFullPath := entry.FullPath
 	now := time.Now().UTC()
 	entry.ParentPath = parent
 	entry.Name = name
@@ -692,7 +696,67 @@ func (s *Service) Rename(ctx context.Context, driveID, fileID, newPath string) (
 		Timestamp: now,
 	}
 	_ = s.commitManifest(ctx, d, fmt.Sprintf("%srename.%s.%d.json", manifestPrefix, entry.ID, now.UnixNano()), manifest)
+
+	if entry.IsFolder {
+		oldPrefix := oldFullPath + "/"
+		if descendants, err := s.repo.ListAllEntriesByPrefix(driveID, oldPrefix); err == nil {
+			for _, child := range descendants {
+				if child.Trashed {
+					continue
+				}
+				relSuffix := strings.TrimPrefix(child.FullPath, oldPrefix)
+				newChildPath := cleanNew + "/" + relSuffix
+				childParent, childName := splitParentName(newChildPath)
+				child.ParentPath = childParent
+				child.Name = childName
+				child.FullPath = newChildPath
+				child.UpdatedAt = now
+				if err := s.repo.UpsertFile(child); err == nil {
+					childManifest := RemoteManifest{
+						Schema:    1,
+						Event:     "rename",
+						FileID:    child.ID,
+						FullPath:  child.FullPath,
+						Encrypted: d.Encrypted,
+						Timestamp: now,
+					}
+					_ = s.commitManifest(ctx, d, fmt.Sprintf("%srename.%s.%d.json", manifestPrefix, child.ID, now.UnixNano()), childManifest)
+				}
+			}
+		}
+	}
 	return entry, nil
+}
+
+// PruneEmptyFolders trashes empty cloud folders starting from dirPath up to (but not including) stopRoot.
+func (s *Service) PruneEmptyFolders(ctx context.Context, driveID, dirPath, stopRoot string) {
+	cleanRoot := strings.Trim(stopRoot, "/")
+	cur := strings.Trim(dirPath, "/")
+	for cur != "" && cur != cleanRoot && strings.HasPrefix(cur, cleanRoot+"/") {
+		folderEntry, err := s.repo.GetByPath(driveID, cur, false)
+		if err != nil || !folderEntry.IsFolder {
+			return
+		}
+		descendants, err := s.repo.ListAllEntriesByPrefix(driveID, cur+"/")
+		if err != nil {
+			return
+		}
+		hasActiveChild := false
+		for _, child := range descendants {
+			if !child.Trashed {
+				hasActiveChild = true
+				break
+			}
+		}
+		if hasActiveChild {
+			return
+		}
+		if _, err := s.Trash(ctx, driveID, folderEntry.ID); err != nil {
+			return
+		}
+		parent, _ := splitParentName(cur)
+		cur = parent
+	}
 }
 
 func (s *Service) Trash(ctx context.Context, driveID, fileID string) (FileEntry, error) {
@@ -1000,6 +1064,7 @@ func (s *Service) RebuildFromRemote(ctx context.Context, d drive.Drive) (int, er
 			if existing, err := s.repo.GetByID(d.ID, resolveID(manifest.FileID)); err == nil {
 				if clean, err := platform.ValidateRelativePath(manifest.FullPath); err == nil {
 					if _, conflict := s.repo.GetByPath(d.ID, clean, false); conflict != nil {
+						oldFullPath := existing.FullPath
 						p, n := splitParentName(clean)
 						if p != "" {
 							_ = s.ensureParentFolders(ctx, d, p)
@@ -1009,6 +1074,24 @@ func (s *Service) RebuildFromRemote(ctx context.Context, d drive.Drive) (int, er
 						existing.FullPath = clean
 						existing.UpdatedAt = manifest.Timestamp
 						_ = s.repo.UpsertFile(existing)
+						if existing.IsFolder && oldFullPath != clean {
+							oldPrefix := oldFullPath + "/"
+							if descendants, dErr := s.repo.ListAllEntriesByPrefix(d.ID, oldPrefix); dErr == nil {
+								for _, child := range descendants {
+									if child.Trashed {
+										continue
+									}
+									relSuffix := strings.TrimPrefix(child.FullPath, oldPrefix)
+									newChildPath := clean + "/" + relSuffix
+									cp, cn := splitParentName(newChildPath)
+									child.ParentPath = cp
+									child.Name = cn
+									child.FullPath = newChildPath
+									child.UpdatedAt = manifest.Timestamp
+									_ = s.repo.UpsertFile(child)
+								}
+							}
+						}
 					}
 				}
 			}

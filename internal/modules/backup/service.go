@@ -453,9 +453,62 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 	}
 	sort.Strings(allPaths)
 
+	// Detect local renames/moves by matching content hash before uploading/trashing.
+	// This avoids re-uploading identical bytes, preserves version history, and cleans up old empty folders.
+	handledPaths := make(map[string]bool)
+	removedByHash := make(map[string][]string)
+	for _, relSlash := range allPaths {
+		_, hasLocal := localFiles[relSlash]
+		rf, hasRemote := remoteActive[relSlash]
+		base, hasBase := baseline[relSlash]
+		if !hasLocal && hasRemote && hasBase && base.LastHash == rf.Hash {
+			removedByHash[rf.Hash] = append(removedByHash[rf.Hash], relSlash)
+		}
+	}
+	var prunedCloudDirs []string
 	for _, relSlash := range allPaths {
 		if ctx.Err() != nil {
 			return res, ctx.Err()
+		}
+		lf, hasLocal := localFiles[relSlash]
+		_, hasRemote := remoteActive[relSlash]
+		_, hasBase := baseline[relSlash]
+		if !hasLocal || hasRemote || hasBase {
+			continue
+		}
+		cands := removedByHash[lf.hash]
+		if len(cands) == 0 {
+			continue
+		}
+		oldRel := cands[0]
+		removedByHash[lf.hash] = cands[1:]
+
+		oldRF := remoteActive[oldRel]
+		newRemotePath := path.Join(rootPrefix, relSlash)
+		if _, err := s.filesSvc.Rename(ctx, folder.DriveID, oldRF.ID, newRemotePath); err != nil {
+			continue
+		}
+		_ = s.repo.DeleteSyncState(folder.ID, oldRel)
+		_ = s.repo.UpsertSyncState(SyncStateEntry{
+			FolderID:      folder.ID,
+			RelPath:       relSlash,
+			LastHash:      lf.hash,
+			LastVersionID: oldRF.CurrentVersionID,
+		})
+		handledPaths[oldRel] = true
+		handledPaths[relSlash] = true
+		if oldDir := path.Dir(path.Join(rootPrefix, oldRel)); oldDir != "." && oldDir != rootPrefix {
+			prunedCloudDirs = append(prunedCloudDirs, oldDir)
+		}
+		res.Skipped++
+	}
+
+	for _, relSlash := range allPaths {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		if handledPaths[relSlash] {
+			continue
 		}
 		lf, hasLocal := localFiles[relSlash]
 		rf, hasRemote := remoteActive[relSlash]
@@ -574,6 +627,9 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 					res.Errors++
 					continue
 				}
+				if oldDir := path.Dir(remotePath); oldDir != "." && oldDir != rootPrefix {
+					prunedCloudDirs = append(prunedCloudDirs, oldDir)
+				}
 				_ = s.repo.DeleteSyncState(folder.ID, relSlash)
 				res.Deleted++
 			} else {
@@ -595,6 +651,10 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 			// Neither local nor remote exists anymore -> clean up stale baseline
 			_ = s.repo.DeleteSyncState(folder.ID, relSlash)
 		}
+	}
+
+	for _, dir := range prunedCloudDirs {
+		s.filesSvc.PruneEmptyFolders(ctx, folder.DriveID, dir, rootPrefix)
 	}
 
 	_ = s.repo.UpdateLastSync(folder.ID, time.Now().UTC())

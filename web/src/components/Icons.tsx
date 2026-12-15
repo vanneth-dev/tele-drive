@@ -62,6 +62,13 @@ export const IconFolderUp: React.FC<IconProps> = ({ size = 16, className }) => (
   </svg>
 );
 
+export const IconFolderMove: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M3 7a2 2 0 0 1 2-2h4.6a2 2 0 0 1 1.5.7L12.6 7H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+    <path d="M9 13h6M12.5 10.5L15 13l-2.5 2.5" />
+  </svg>
+);
+
 export const IconFile: React.FC<IconProps> = ({ size = 18, className }) => (
   <svg {...baseProps(size, className)}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z" />

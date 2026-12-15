@@ -14,6 +14,7 @@ import {
   IconFile,
   IconFileText,
   IconFolder,
+  IconFolderMove,
   IconFolderPlus,
   IconFolderUp,
   IconGrid,
@@ -234,6 +235,23 @@ export const FileBrowser: React.FC<Props> = ({
   const [renameValue, setRenameValue] = useState('');
   const [recoverPass, setRecoverPass] = useState('');
 
+  // Easy Move modal + internal drag-and-drop state
+  const [moveTargets, setMoveTargets] = useState<FileEntry[]>([]);
+  const [moveBrowsePath, setMoveBrowsePath] = useState('');
+  const [moveFolders, setMoveFolders] = useState<FileEntry[]>([]);
+  const [moveLoading, setMoveLoading] = useState(false);
+  const [moveSubmitting, setMoveSubmitting] = useState(false);
+  const [moveNewFolderOpen, setMoveNewFolderOpen] = useState(false);
+  const [moveNewFolderName, setMoveNewFolderName] = useState('');
+  const internalDragIdsRef = useRef<string[]>([]);
+  const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<{
+    kind: 'trash' | 'delete' | 'restore' | 'move';
+    label: string;
+    done: number;
+    total: number;
+  } | null>(null);
+
   useEffect(() => {
     uploadTriggerRef.current = () => fileInputRef.current?.click();
     return () => {
@@ -377,7 +395,7 @@ export const FileBrowser: React.FC<Props> = ({
   const handleDragEnter = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (showTrash) return;
+    if (showTrash || internalDragIdsRef.current.length > 0) return;
     dragCounter.current += 1;
     if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
       setDragging(true);
@@ -387,6 +405,7 @@ export const FileBrowser: React.FC<Props> = ({
   const handleDragLeave = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (internalDragIdsRef.current.length > 0) return;
     dragCounter.current -= 1;
     if (dragCounter.current <= 0) {
       dragCounter.current = 0;
@@ -404,7 +423,11 @@ export const FileBrowser: React.FC<Props> = ({
     e.stopPropagation();
     dragCounter.current = 0;
     setDragging(false);
-    if (showTrash) return;
+    setDropTargetPath(null);
+    if (showTrash || internalDragIdsRef.current.length > 0) {
+      internalDragIdsRef.current = [];
+      return;
+    }
     void collectDroppedItems(e.dataTransfer).then((items) => {
       if (items.length > 0) {
         void uploadItems(items);
@@ -533,68 +556,135 @@ export const FileBrowser: React.FC<Props> = ({
     a.remove();
   };
 
-  const handleBatchTrash = async () => {
-    if (!activeDrive || selectedList.length === 0) return;
+  const runTrashItems = async (items: FileEntry[]) => {
+    if (!activeDrive || items.length === 0 || busyAction) return;
     let ok = 0;
-    for (const f of selectedList) {
-      try {
-        await api.trashFile(activeDrive.id, f.id);
-        ok++;
-      } catch (ex) {
-        onNotify('err', `Failed to trash ${f.name}: ${ex instanceof Error ? ex.message : String(ex)}`);
+    let failed = 0;
+    const total = items.length;
+    setBusyAction({ kind: 'trash', label: `Moving "${items[0].name}" to Trash...`, done: 0, total });
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const f = items[i];
+        setBusyAction({ kind: 'trash', label: `Moving "${f.name}" to Trash...`, done: i, total });
+        try {
+          await api.trashFile(activeDrive.id, f.id);
+          ok++;
+          setFiles((prev) => prev.filter((x) => x.id !== f.id));
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            next.delete(f.id);
+            return next;
+          });
+          setActiveEntry((prev) => (prev?.id === f.id ? null : prev));
+        } catch (ex) {
+          failed++;
+          onNotify('err', `Failed to trash ${f.name}: ${ex instanceof Error ? ex.message : String(ex)}`);
+        }
+        setBusyAction({ kind: 'trash', label: `Moving "${f.name}" to Trash...`, done: i + 1, total });
       }
-    }
-    if (ok > 0) {
-      onNotify('ok', `Moved ${ok} item${ok > 1 ? 's' : ''} to Trash`);
-      setSelectedIds(new Set());
-      setActiveEntry(null);
+      if (ok > 0 && failed === 0) {
+        onNotify('ok', `Moved ${ok} item${ok > 1 ? 's' : ''} to Trash`);
+      } else if (ok > 0 && failed > 0) {
+        onNotify('err', `Moved ${ok} of ${total} items to Trash (${failed} failed)`);
+      }
       await loadFiles();
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleBatchTrash = async () => {
+    await runTrashItems(selectedList);
+  };
+
+  const runRestoreItems = async (items: FileEntry[]) => {
+    if (!activeDrive || items.length === 0 || busyAction) return;
+    let ok = 0;
+    let failed = 0;
+    const total = items.length;
+    setBusyAction({ kind: 'restore', label: `Restoring "${items[0].name}"...`, done: 0, total });
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const f = items[i];
+        setBusyAction({ kind: 'restore', label: `Restoring "${f.name}"...`, done: i, total });
+        try {
+          await api.restoreFile(activeDrive.id, f.id);
+          ok++;
+          setFiles((prev) => prev.filter((x) => x.id !== f.id));
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            next.delete(f.id);
+            return next;
+          });
+          setActiveEntry((prev) => (prev?.id === f.id ? null : prev));
+        } catch (ex) {
+          failed++;
+          onNotify('err', `Failed to restore ${f.name}: ${ex instanceof Error ? ex.message : String(ex)}`);
+        }
+        setBusyAction({ kind: 'restore', label: `Restoring "${f.name}"...`, done: i + 1, total });
+      }
+      if (ok > 0 && failed === 0) {
+        onNotify('ok', `Restored ${ok} item${ok > 1 ? 's' : ''}`);
+      } else if (ok > 0 && failed > 0) {
+        onNotify('err', `Restored ${ok} of ${total} items (${failed} failed)`);
+      }
+      await loadFiles();
+    } finally {
+      setBusyAction(null);
     }
   };
 
   const handleBatchRestore = async () => {
-    if (!activeDrive || selectedList.length === 0) return;
-    let ok = 0;
-    for (const f of selectedList) {
-      try {
-        await api.restoreFile(activeDrive.id, f.id);
-        ok++;
-      } catch (ex) {
-        onNotify('err', `Failed to restore ${f.name}: ${ex instanceof Error ? ex.message : String(ex)}`);
-      }
-    }
-    if (ok > 0) {
-      onNotify('ok', `Restored ${ok} item${ok > 1 ? 's' : ''}`);
-      setSelectedIds(new Set());
-      setActiveEntry(null);
-      await loadFiles();
-    }
+    await runRestoreItems(selectedList);
   };
 
-  const handleBatchDeleteForever = async () => {
-    if (!activeDrive || selectedList.length === 0) return;
+  const runDeleteForeverItems = async (items: FileEntry[]) => {
+    if (!activeDrive || items.length === 0 || busyAction) return;
+    const label = items.length === 1 ? `"${items[0].name}"` : `${items.length} item(s)`;
     if (
       !window.confirm(
-        `Permanently delete ${selectedList.length} item(s) from both TeleDrive and your Telegram channel? This cannot be undone.`
+        `Permanently delete ${label} from both TeleDrive and your Telegram channel? This cannot be undone.`
       )
     ) {
       return;
     }
     let ok = 0;
-    for (const f of selectedList) {
-      try {
-        await api.permanentDeleteFile(activeDrive.id, f.id);
-        ok++;
-      } catch (ex) {
-        onNotify('err', `Failed to delete ${f.name}: ${ex instanceof Error ? ex.message : String(ex)}`);
+    let failed = 0;
+    const total = items.length;
+    setBusyAction({ kind: 'delete', label: `Deleting "${items[0].name}" permanently...`, done: 0, total });
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const f = items[i];
+        setBusyAction({ kind: 'delete', label: `Deleting "${f.name}" permanently...`, done: i, total });
+        try {
+          await api.permanentDeleteFile(activeDrive.id, f.id);
+          ok++;
+          setFiles((prev) => prev.filter((x) => x.id !== f.id));
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            next.delete(f.id);
+            return next;
+          });
+          setActiveEntry((prev) => (prev?.id === f.id ? null : prev));
+        } catch (ex) {
+          failed++;
+          onNotify('err', `Failed to delete ${f.name}: ${ex instanceof Error ? ex.message : String(ex)}`);
+        }
+        setBusyAction({ kind: 'delete', label: `Deleting "${f.name}" permanently...`, done: i + 1, total });
       }
-    }
-    if (ok > 0) {
-      onNotify('ok', `Permanently deleted ${ok} item${ok > 1 ? 's' : ''}`);
-      setSelectedIds(new Set());
-      setActiveEntry(null);
+      if (ok > 0 && failed === 0) {
+        onNotify('ok', `Permanently deleted ${ok} item${ok > 1 ? 's' : ''}`);
+      } else if (ok > 0 && failed > 0) {
+        onNotify('err', `Deleted ${ok} of ${total} items (${failed} failed)`);
+      }
       await loadFiles();
+    } finally {
+      setBusyAction(null);
     }
+  };
+
+  const handleBatchDeleteForever = async () => {
+    await runDeleteForeverItems(selectedList);
   };
 
   const handleCreateFolder = async (e: React.FormEvent) => {
@@ -615,13 +705,155 @@ export const FileBrowser: React.FC<Props> = ({
   const handleRenameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeDrive || !renameTarget || !renameValue.trim()) return;
+    const raw = renameValue.trim().replace(/^\/+|\/+$/g, '');
+    if (!raw) return;
+    const nextPath = raw.includes('/')
+      ? raw
+      : renameTarget.parentPath
+      ? `${renameTarget.parentPath}/${raw}`
+      : raw;
     try {
-      await api.renameFile(activeDrive.id, renameTarget.id, renameValue.trim());
+      await api.renameFile(activeDrive.id, renameTarget.id, nextPath);
       setRenameTarget(null);
       onNotify('ok', 'Renamed');
       await loadFiles();
     } catch (ex) {
       onNotify('err', ex instanceof Error ? ex.message : String(ex));
+    }
+  };
+
+  const loadMoveFolders = useCallback(
+    async (folderPath: string) => {
+      if (!activeDrive) return;
+      setMoveLoading(true);
+      try {
+        const res = await api.listFiles(activeDrive.id, folderPath, false, '');
+        const onlyFolders = (res.files || [])
+          .filter((entry) => entry.isFolder && !entry.trashed)
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+        setMoveFolders(onlyFolders);
+      } catch (ex) {
+        onNotify('err', ex instanceof Error ? ex.message : String(ex));
+      } finally {
+        setMoveLoading(false);
+      }
+    },
+    [activeDrive, onNotify]
+  );
+
+  const openMoveModal = useCallback(
+    (items: FileEntry[]) => {
+      if (!items.length) return;
+      setMoveTargets(items);
+      setMoveBrowsePath(currentPath);
+      setMoveNewFolderOpen(false);
+      setMoveNewFolderName('');
+      void loadMoveFolders(currentPath);
+    },
+    [currentPath, loadMoveFolders]
+  );
+
+  const isInvalidMoveDest = useCallback((items: FileEntry[], destFolder: string) => {
+    const cleanDest = destFolder.replace(/^\/+|\/+$/g, '');
+    return items.some(
+      (item) =>
+        item.isFolder && (cleanDest === item.fullPath || cleanDest.startsWith(`${item.fullPath}/`))
+    );
+  }, []);
+
+  const moveEntriesToFolder = useCallback(
+    async (items: FileEntry[], destFolder: string) => {
+      if (!activeDrive || !items.length) return;
+      const cleanDest = destFolder.replace(/^\/+|\/+$/g, '');
+      if (isInvalidMoveDest(items, cleanDest)) {
+        onNotify('err', 'Cannot move a folder into itself');
+        return;
+      }
+      setMoveSubmitting(true);
+      setBusyAction({ kind: 'move', label: `Moving "${items[0].name}"...`, done: 0, total: items.length });
+      let moved = 0;
+      try {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          setBusyAction({ kind: 'move', label: `Moving "${item.name}"...`, done: i, total: items.length });
+          const targetPath = cleanDest ? `${cleanDest}/${item.name}` : item.name;
+          if (targetPath === item.fullPath) continue;
+          try {
+            await api.renameFile(activeDrive.id, item.id, targetPath);
+            moved++;
+            setFiles((prev) => prev.filter((x) => x.id !== item.id));
+          } catch (ex) {
+            onNotify('err', `Failed to move ${item.name}: ${ex instanceof Error ? ex.message : String(ex)}`);
+          }
+          setBusyAction({ kind: 'move', label: `Moving "${item.name}"...`, done: i + 1, total: items.length });
+        }
+        if (moved > 0) {
+          onNotify('ok', `Moved ${moved} item${moved > 1 ? 's' : ''} to /${cleanDest || ''}`);
+          setSelectedIds(new Set());
+          setActiveEntry(null);
+          setMoveTargets([]);
+          await loadFiles();
+        } else {
+          setMoveTargets([]);
+        }
+      } finally {
+        setMoveSubmitting(false);
+        setBusyAction(null);
+      }
+    },
+    [activeDrive, isInvalidMoveDest, loadFiles, onNotify]
+  );
+
+  const handleMoveModalCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeDrive || !moveNewFolderName.trim()) return;
+    const cleanName = moveNewFolderName.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleanName) return;
+    const full = moveBrowsePath ? `${moveBrowsePath}/${cleanName}` : cleanName;
+    try {
+      await api.createFolder(activeDrive.id, full);
+      setMoveNewFolderName('');
+      setMoveNewFolderOpen(false);
+      setMoveBrowsePath(full);
+      await loadMoveFolders(full);
+    } catch (ex) {
+      onNotify('err', ex instanceof Error ? ex.message : String(ex));
+    }
+  };
+
+  const handleItemDragStart = (entry: FileEntry, e: React.DragEvent) => {
+    if (showTrash) return;
+    const ids = selectedIds.has(entry.id) ? Array.from(selectedIds) : [entry.id];
+    internalDragIdsRef.current = ids;
+    e.dataTransfer.setData('application/x-teledrive-move', JSON.stringify(ids));
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleItemDragEnd = () => {
+    internalDragIdsRef.current = [];
+    setDropTargetPath(null);
+  };
+
+  const handleFolderDragOver = (destPath: string, e: React.DragEvent) => {
+    if (internalDragIdsRef.current.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (dropTargetPath !== destPath) {
+      setDropTargetPath(destPath);
+    }
+  };
+
+  const handleFolderDrop = (destPath: string, e: React.DragEvent) => {
+    if (internalDragIdsRef.current.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const ids = internalDragIdsRef.current;
+    internalDragIdsRef.current = [];
+    setDropTargetPath(null);
+    const items = sortedFiles.filter((f) => ids.includes(f.id));
+    if (items.length > 0) {
+      void moveEntriesToFolder(items, destPath);
     }
   };
 
@@ -809,8 +1041,11 @@ export const FileBrowser: React.FC<Props> = ({
               <nav className="breadcrumbs" aria-label="Folder path">
                 <button
                   type="button"
-                  className={`crumb-btn ${currentPath === '' ? 'current' : ''}`}
+                  className={`crumb-btn ${currentPath === '' ? 'current' : ''} ${dropTargetPath === '' ? 'drop-target' : ''}`}
                   onClick={() => navigateToFolder('')}
+                  onDragOver={(e) => handleFolderDragOver('', e)}
+                  onDragLeave={() => setDropTargetPath((p) => (p === '' ? null : p))}
+                  onDrop={(e) => handleFolderDrop('', e)}
                 >
                   <IconHome size={14} />
                   Home
@@ -828,8 +1063,11 @@ export const FileBrowser: React.FC<Props> = ({
                         </span>
                         <button
                           type="button"
-                          className={`crumb-btn ${isLast ? 'current' : ''}`}
+                          className={`crumb-btn ${isLast ? 'current' : ''} ${dropTargetPath === target ? 'drop-target' : ''}`}
                           onClick={() => navigateToFolder(target)}
+                          onDragOver={(e) => handleFolderDragOver(target, e)}
+                          onDragLeave={() => setDropTargetPath((p) => (p === target ? null : p))}
+                          onDrop={(e) => handleFolderDrop(target, e)}
                         >
                           {seg}
                         </button>
@@ -948,6 +1186,29 @@ export const FileBrowser: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Live Action Progress Banner (Trash / Delete / Restore / Move) */}
+      {busyAction && (
+        <div className={`action-progress-bar ${busyAction.kind === 'delete' || busyAction.kind === 'trash' ? 'danger' : ''}`} role="status" aria-live="polite">
+          <div className="row" style={{ gap: 10, minWidth: 0 }}>
+            <span className="spinner-sm" aria-hidden="true" />
+            <span className="action-progress-label">{busyAction.label}</span>
+          </div>
+          <div className="row" style={{ gap: 10, flexShrink: 0 }}>
+            <span className="tabular muted" style={{ fontSize: 12 }}>
+              {busyAction.done} / {busyAction.total}
+            </span>
+            <div className="action-progress-track">
+              <div
+                className="action-progress-fill"
+                style={{
+                  width: `${busyAction.total > 0 ? Math.max(8, Math.round((busyAction.done / busyAction.total) * 100)) : 100}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Multi-Select Batch Bar */}
       {selectedList.length > 0 && (
         <div className="selection-bar">
@@ -981,33 +1242,56 @@ export const FileBrowser: React.FC<Props> = ({
                   <IconSave size={14} />
                   Save as
                 </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => openMoveModal(selectedList)}
+                >
+                  <IconFolderMove size={14} />
+                  Move
+                </button>
                 {selectedList.length === 1 && (
                   <button
                     type="button"
                     className="secondary"
                     onClick={() => {
                       setRenameTarget(selectedList[0]);
-                      setRenameValue(selectedList[0].fullPath);
+                      setRenameValue(selectedList[0].name);
                     }}
                   >
                     <IconEdit size={14} />
                     Rename
                   </button>
                 )}
-                <button type="button" className="danger" onClick={() => void handleBatchTrash()}>
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={Boolean(busyAction)}
+                  onClick={() => void handleBatchTrash()}
+                >
                   <IconTrash size={14} />
-                  Move to Trash
+                  {busyAction?.kind === 'trash' ? 'Moving to Trash...' : 'Move to Trash'}
                 </button>
               </>
             ) : (
               <>
-                <button type="button" className="secondary" onClick={() => void handleBatchRestore()}>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={Boolean(busyAction)}
+                  onClick={() => void handleBatchRestore()}
+                >
                   <IconRestore size={14} />
-                  Restore selected
+                  {busyAction?.kind === 'restore' ? 'Restoring...' : 'Restore selected'}
                 </button>
-                <button type="button" className="danger" onClick={() => void handleBatchDeleteForever()}>
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={Boolean(busyAction)}
+                  onClick={() => void handleBatchDeleteForever()}
+                >
                   <IconTrash size={14} />
-                  Delete forever
+                  {busyAction?.kind === 'delete' ? 'Deleting...' : 'Delete forever'}
                 </button>
               </>
             )}
@@ -1047,10 +1331,21 @@ export const FileBrowser: React.FC<Props> = ({
               {sortedFiles.map((f) => {
                 const isSel = selectedIds.has(f.id);
                 const isImg = !f.isFolder && !f.trashed && getPreviewKind(f) === 'image';
+                const isDropTarget = f.isFolder && !showTrash && dropTargetPath === f.fullPath;
                 return (
                   <div
                     key={f.id}
-                    className={`grid-item ${isSel ? 'selected' : ''}`}
+                    className={`grid-item ${isSel ? 'selected' : ''} ${isDropTarget ? 'drop-target' : ''}`}
+                    draggable={!showTrash}
+                    onDragStart={(e) => handleItemDragStart(f, e)}
+                    onDragEnd={handleItemDragEnd}
+                    onDragOver={f.isFolder && !showTrash ? (e) => handleFolderDragOver(f.fullPath, e) : undefined}
+                    onDragLeave={
+                      f.isFolder && !showTrash
+                        ? () => setDropTargetPath((p) => (p === f.fullPath ? null : p))
+                        : undefined
+                    }
+                    onDrop={f.isFolder && !showTrash ? (e) => handleFolderDrop(f.fullPath, e) : undefined}
                     onClick={(e) => handleRowClick(f, e)}
                     onDoubleClick={() => handleRowDoubleClick(f)}
                   >
@@ -1105,10 +1400,21 @@ export const FileBrowser: React.FC<Props> = ({
               <tbody>
                 {sortedFiles.map((f) => {
                   const isSel = selectedIds.has(f.id);
+                  const isDropTarget = f.isFolder && !showTrash && dropTargetPath === f.fullPath;
                   return (
                     <tr
                       key={f.id}
-                      className={isSel ? 'selected' : ''}
+                      className={`${isSel ? 'selected' : ''} ${isDropTarget ? 'drop-target' : ''}`.trim()}
+                      draggable={!showTrash}
+                      onDragStart={(e) => handleItemDragStart(f, e)}
+                      onDragEnd={handleItemDragEnd}
+                      onDragOver={f.isFolder && !showTrash ? (e) => handleFolderDragOver(f.fullPath, e) : undefined}
+                      onDragLeave={
+                        f.isFolder && !showTrash
+                          ? () => setDropTargetPath((p) => (p === f.fullPath ? null : p))
+                          : undefined
+                      }
+                      onDrop={f.isFolder && !showTrash ? (e) => handleFolderDrop(f.fullPath, e) : undefined}
                       onClick={(e) => handleRowClick(f, e)}
                       onDoubleClick={() => handleRowDoubleClick(f)}
                     >
@@ -1186,11 +1492,20 @@ export const FileBrowser: React.FC<Props> = ({
                               <button
                                 type="button"
                                 className="ghost icon-btn"
+                                title="Move to folder"
+                                aria-label={`Move ${f.name}`}
+                                onClick={() => openMoveModal([f])}
+                              >
+                                <IconFolderMove size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="ghost icon-btn"
                                 title="Rename"
                                 aria-label={`Rename ${f.name}`}
                                 onClick={() => {
                                   setRenameTarget(f);
-                                  setRenameValue(f.fullPath);
+                                  setRenameValue(f.name);
                                 }}
                               >
                                 <IconEdit size={15} />
@@ -1200,15 +1515,8 @@ export const FileBrowser: React.FC<Props> = ({
                             <button
                               type="button"
                               className="secondary"
-                              onClick={() =>
-                                void api
-                                  .restoreFile(activeDrive.id, f.id)
-                                  .then(() => {
-                                    onNotify('ok', `Restored "${f.name}"`);
-                                    return loadFiles();
-                                  })
-                                  .catch((ex) => onNotify('err', ex instanceof Error ? ex.message : String(ex)))
-                              }
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void runRestoreItems([f])}
                             >
                               <IconRestore size={14} />
                               Restore
@@ -1325,9 +1633,17 @@ export const FileBrowser: React.FC<Props> = ({
                     <button
                       type="button"
                       className="secondary"
+                      onClick={() => openMoveModal([activeEntry])}
+                    >
+                      <IconFolderMove size={14} />
+                      Move
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
                       onClick={() => {
                         setRenameTarget(activeEntry);
-                        setRenameValue(activeEntry.fullPath);
+                        setRenameValue(activeEntry.name);
                       }}
                     >
                       Rename
@@ -1335,38 +1651,31 @@ export const FileBrowser: React.FC<Props> = ({
                     <button
                       type="button"
                       className="danger-ghost"
-                      onClick={() =>
-                        void api
-                          .trashFile(activeDrive.id, activeEntry.id)
-                          .then(() => {
-                            onNotify('ok', `Moved "${activeEntry.name}" to Trash`);
-                            setActiveEntry(null);
-                            return loadFiles();
-                          })
-                          .catch((ex) => onNotify('err', ex instanceof Error ? ex.message : String(ex)))
-                      }
+                      disabled={Boolean(busyAction)}
+                      onClick={() => void runTrashItems([activeEntry])}
                     >
-                      Trash
+                      {busyAction?.kind === 'trash' ? 'Trashing...' : 'Trash'}
                     </button>
                   </div>
                 ) : (
-                  <div className="row">
+                  <div className="row" style={{ gap: 8 }}>
                     <button
                       type="button"
                       className="secondary"
-                      onClick={() =>
-                        void api
-                          .restoreFile(activeDrive.id, activeEntry.id)
-                          .then(() => {
-                            onNotify('ok', `Restored "${activeEntry.name}"`);
-                            setActiveEntry(null);
-                            return loadFiles();
-                          })
-                          .catch((ex) => onNotify('err', ex instanceof Error ? ex.message : String(ex)))
-                      }
+                      disabled={Boolean(busyAction)}
+                      onClick={() => void runRestoreItems([activeEntry])}
                     >
                       <IconRestore size={14} />
-                      Restore file
+                      {busyAction?.kind === 'restore' ? 'Restoring...' : 'Restore'}
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={Boolean(busyAction)}
+                      onClick={() => void runDeleteForeverItems([activeEntry])}
+                    >
+                      <IconTrash size={14} />
+                      {busyAction?.kind === 'delete' ? 'Deleting...' : 'Delete forever'}
                     </button>
                   </div>
                 )}
@@ -1562,7 +1871,10 @@ export const FileBrowser: React.FC<Props> = ({
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleRenameSubmit(e)}
           >
-            <h3>Rename or move</h3>
+            <h3>Rename {renameTarget.isFolder ? 'folder' : 'file'}</h3>
+            <div className="muted">
+              Location: <code>/{renameTarget.parentPath}</code>
+            </div>
             <input
               type="text"
               autoFocus
@@ -1574,9 +1886,158 @@ export const FileBrowser: React.FC<Props> = ({
               <button type="button" className="secondary" onClick={() => setRenameTarget(null)}>
                 Cancel
               </button>
-              <button type="submit">Save changes</button>
+              <button type="submit">Rename</button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Move To Folder Modal */}
+      {moveTargets.length > 0 && (
+        <div className="modal-backdrop" onClick={() => !moveSubmitting && setMoveTargets([])}>
+          <div className="modal-dialog move-modal" onClick={(e) => e.stopPropagation()}>
+            <h3>
+              Move{' '}
+              {moveTargets.length === 1
+                ? `"${moveTargets[0].name}"`
+                : `${moveTargets.length} items`}
+            </h3>
+            <div className="move-picker-bar">
+              <div className="row" style={{ gap: 4, minWidth: 0, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="ghost icon-btn"
+                  disabled={!moveBrowsePath}
+                  title="Up one folder"
+                  onClick={() => {
+                    const parts = moveBrowsePath.split('/').filter(Boolean);
+                    parts.pop();
+                    const next = parts.join('/');
+                    setMoveBrowsePath(next);
+                    void loadMoveFolders(next);
+                  }}
+                >
+                  <IconArrowLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`crumb-btn ${moveBrowsePath === '' ? 'current' : ''}`}
+                  onClick={() => {
+                    setMoveBrowsePath('');
+                    void loadMoveFolders('');
+                  }}
+                >
+                  <IconHome size={13} />
+                  Home
+                </button>
+                {moveBrowsePath
+                  .split('/')
+                  .filter(Boolean)
+                  .map((seg, idx, arr) => {
+                    const target = arr.slice(0, idx + 1).join('/');
+                    const isLast = idx === arr.length - 1;
+                    return (
+                      <React.Fragment key={target}>
+                        <span className="crumb-sep">
+                          <IconChevronRight size={11} />
+                        </span>
+                        <button
+                          type="button"
+                          className={`crumb-btn ${isLast ? 'current' : ''}`}
+                          onClick={() => {
+                            setMoveBrowsePath(target);
+                            void loadMoveFolders(target);
+                          }}
+                        >
+                          {seg}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+              </div>
+              <button
+                type="button"
+                className="ghost icon-btn"
+                title="Create new folder here"
+                onClick={() => setMoveNewFolderOpen((v) => !v)}
+              >
+                <IconFolderPlus size={15} />
+              </button>
+            </div>
+
+            {moveNewFolderOpen && (
+              <form className="row" style={{ gap: 8 }} onSubmit={(e) => void handleMoveModalCreateFolder(e)}>
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="New folder name"
+                  value={moveNewFolderName}
+                  onChange={(e) => setMoveNewFolderName(e.target.value)}
+                  style={{ flex: 1 }}
+                  required
+                />
+                <button type="submit" className="secondary">
+                  Create
+                </button>
+              </form>
+            )}
+
+            <div className="move-picker-list">
+              {moveLoading ? (
+                <div className="move-picker-empty">Loading folders...</div>
+              ) : moveFolders.length === 0 ? (
+                <div className="move-picker-empty">No subfolders here. Click "Move here" to place items in /{moveBrowsePath}.</div>
+              ) : (
+                moveFolders.map((folder) => {
+                  const disabled = isInvalidMoveDest(moveTargets, folder.fullPath);
+                  return (
+                    <button
+                      key={folder.id}
+                      type="button"
+                      className="move-picker-row"
+                      disabled={disabled}
+                      onClick={() => {
+                        setMoveBrowsePath(folder.fullPath);
+                        void loadMoveFolders(folder.fullPath);
+                      }}
+                    >
+                      <span className="row" style={{ gap: 8, minWidth: 0 }}>
+                        <IconFolder size={15} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {folder.name}
+                        </span>
+                      </span>
+                      <IconChevronRight size={13} />
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="muted" style={{ fontSize: 12 }}>
+                Destination: <code>/{moveBrowsePath}</code>
+              </span>
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={moveSubmitting}
+                  onClick={() => setMoveTargets([])}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={moveSubmitting || isInvalidMoveDest(moveTargets, moveBrowsePath)}
+                  onClick={() => void moveEntriesToFolder(moveTargets, moveBrowsePath)}
+                >
+                  <IconFolderMove size={14} />
+                  {moveSubmitting ? 'Moving...' : 'Move here'}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

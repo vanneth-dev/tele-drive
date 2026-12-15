@@ -303,3 +303,132 @@ func TestCloudPermanentDeleteAndFolderDeletePropagateToSyncedDevices(t *testing.
 		t.Fatalf("expected empty album folder to be pruned on linux, stat err=%v", err)
 	}
 }
+
+func TestLocalAndCloudFolderRenameMove(t *testing.T) {
+	ctx := context.Background()
+	sharedCloud := telegram.NewFakeClient()
+
+	macApp, err := app.New(app.Options{
+		DataDir:  t.TempDir(),
+		Port:     8769,
+		Keyring:  newMemKeyring(),
+		Telegram: sharedCloud,
+	})
+	if err != nil {
+		t.Fatalf("mac app.New: %v", err)
+	}
+	defer macApp.Close(ctx)
+
+	if err := sharedCloud.Start(ctx, 12345, "0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := sharedCloud.LoginPhone(ctx, "+15551234567"); err != nil {
+		t.Fatalf("LoginPhone: %v", err)
+	}
+	if err := sharedCloud.LoginCode(ctx, "12345"); err != nil {
+		t.Fatalf("LoginCode: %v", err)
+	}
+	ch, macDrive, err := macApp.AuthSvc.CreateChannel(ctx, "Rename Sync Cloud")
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+
+	linuxApp, err := app.New(app.Options{
+		DataDir:  t.TempDir(),
+		Port:     8770,
+		Keyring:  newMemKeyring(),
+		Telegram: sharedCloud,
+	})
+	if err != nil {
+		t.Fatalf("linux app.New: %v", err)
+	}
+	defer linuxApp.Close(ctx)
+
+	_, linuxDrive, err := linuxApp.AuthSvc.SelectChannel(ctx, ch.ID)
+	if err != nil {
+		t.Fatalf("SelectChannel: %v", err)
+	}
+
+	macDir := t.TempDir()
+	linuxDir := t.TempDir()
+
+	macFolder, err := macApp.BackupSvc.ApproveFolderWithOptions(macDrive.ID, macDir, "backups/TeleDrive", backup.SyncModeBidirectional)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linuxFolder, err := linuxApp.BackupSvc.ApproveFolderWithOptions(linuxDrive.ID, linuxDir, "backups/TeleDrive", backup.SyncModeBidirectional)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create drafts/spec.md on Mac and sync to Cloud + Linux
+	if err := os.MkdirAll(filepath.Join(macDir, "drafts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	specData := []byte("important specification content")
+	if err := os.WriteFile(filepath.Join(macDir, "drafts", "spec.md"), specData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := macApp.BackupSvc.SyncFolder(ctx, macFolder.ID); err != nil || res.Uploaded != 1 {
+		t.Fatalf("mac initial sync: res=%+v err=%v", res, err)
+	}
+	origCloudFile, err := macApp.FilesSvc.GetByPath(macDrive.ID, "backups/TeleDrive/drafts/spec.md")
+	if err != nil {
+		t.Fatalf("GetByPath orig: %v", err)
+	}
+	if res, err := linuxApp.BackupSvc.SyncFolder(ctx, linuxFolder.ID); err != nil || res.Downloaded != 1 {
+		t.Fatalf("linux initial sync: res=%+v err=%v", res, err)
+	}
+
+	// 1. Rename folder locally on Mac: drafts -> final (and rename spec.md -> spec-v2.md)
+	if err := os.Rename(filepath.Join(macDir, "drafts"), filepath.Join(macDir, "final")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(macDir, "final", "spec.md"), filepath.Join(macDir, "final", "spec-v2.md")); err != nil {
+		t.Fatal(err)
+	}
+	resMac, err := macApp.BackupSvc.SyncFolder(ctx, macFolder.ID)
+	if err != nil || resMac.Uploaded != 0 || resMac.Deleted != 0 || resMac.Errors != 0 {
+		t.Fatalf("expected in-place rename (0 upload, 0 delete), got res=%+v err=%v", resMac, err)
+	}
+
+	// Cloud must have the SAME file ID at the new path, and the old empty 'drafts' folder must be pruned!
+	movedCloudFile, err := macApp.FilesSvc.GetByPath(macDrive.ID, "backups/TeleDrive/final/spec-v2.md")
+	if err != nil {
+		t.Fatalf("expected renamed file in cloud: %v", err)
+	}
+	if movedCloudFile.ID != origCloudFile.ID {
+		t.Fatalf("expected same FileID %s after rename, got %s", origCloudFile.ID, movedCloudFile.ID)
+	}
+	if _, err := macApp.FilesSvc.GetByPath(macDrive.ID, "backups/TeleDrive/drafts"); err == nil {
+		t.Fatalf("expected old empty 'drafts' folder to be pruned in cloud")
+	}
+
+	// 2. Cloud folder rename: rename backups/TeleDrive/final -> backups/TeleDrive/published
+	finalFolder, err := macApp.FilesSvc.GetByPath(macDrive.ID, "backups/TeleDrive/final")
+	if err != nil {
+		t.Fatalf("GetByPath final folder: %v", err)
+	}
+	if _, err := macApp.FilesSvc.Rename(ctx, macDrive.ID, finalFolder.ID, "backups/TeleDrive/final/sub"); err == nil {
+		t.Fatalf("expected error when moving folder into itself")
+	}
+	if _, err := macApp.FilesSvc.Rename(ctx, macDrive.ID, finalFolder.ID, "backups/TeleDrive/published"); err != nil {
+		t.Fatalf("Rename folder in cloud failed: %v", err)
+	}
+	if _, err := macApp.FilesSvc.GetByPath(macDrive.ID, "backups/TeleDrive/published/spec-v2.md"); err != nil {
+		t.Fatalf("expected child file to move with renamed folder: %v", err)
+	}
+
+	// 3. Linux syncs and gets published/spec-v2.md with old drafts/ removed!
+	resLinux, err := linuxApp.BackupSvc.SyncFolder(ctx, linuxFolder.ID)
+	if err != nil || resLinux.Errors != 0 {
+		t.Fatalf("linux sync after renames failed: res=%+v err=%v", resLinux, err)
+	}
+	got, err := os.ReadFile(filepath.Join(linuxDir, "published", "spec-v2.md"))
+	if err != nil || !bytes.Equal(got, specData) {
+		t.Fatalf("expected linux published/spec-v2.md, got=%q err=%v", string(got), err)
+	}
+	if _, err := os.Stat(filepath.Join(linuxDir, "drafts")); !os.IsNotExist(err) {
+		t.Fatalf("expected old linux drafts dir to be removed, stat err=%v", err)
+	}
+}
