@@ -2,7 +2,7 @@
 
 Private local cloud drive backed by your Telegram channel — with streaming `age` encryption, real-time two-way folder sync (`PC ⇔ Cloud ⇔ PC`), an S3-compatible gateway, and read-only Access Groups for local AI CLIs (`agy`, `codex`, `claude`, `gemini`).
 
-**[Website & Docs](https://vanneth-dev.github.io/tele-drive/)** · **[Downloads & Releases](https://github.com/vanneth-dev/tele-drive/releases)** · **[Install Script](install.sh)**
+**[Website & Docs](https://vanneth-dev.github.io/tele-drive/)** · **[Downloads & Releases](https://github.com/vanneth-dev/tele-drive/releases)** · **[Install Script](install.sh)** · **[License (MIT)](LICENSE)**
 
 ---
 
@@ -101,3 +101,11 @@ make test
 ```
 
 To cut a release, update [VERSION](VERSION), commit to `main`, and push a matching tag (`git tag "v$(cat VERSION)" && git push origin "v$(cat VERSION)"`). [.github/workflows/release.yml](.github/workflows/release.yml) builds and publishes all platform installers and `SHA256SUMS.txt` automatically.
+
+---
+
+## Contributing & License
+
+- See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, architecture, and PR guidelines.
+- See [SECURITY.md](SECURITY.md) for TeleDrive's security model and vulnerability reporting.
+- Licensed under the [MIT License](LICENSE).
