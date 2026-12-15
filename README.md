@@ -1,126 +1,103 @@
 # TeleDrive
 
-Cross-platform local Telegram Drive with streaming `age` encryption, always-on background two-way folder sync (`PC ⇔ Cloud ⇔ PC`), an S3-compatible storage gateway, and read-only Access Groups for your Telegram groups & local AI agent CLIs (`agy`, `codex`, `claude`, `gemini`).
+Private local cloud drive backed by your Telegram channel — with streaming `age` encryption, real-time two-way folder sync (`PC ⇔ Cloud ⇔ PC`), an S3-compatible gateway, and read-only Access Groups for local AI CLIs (`agy`, `codex`, `claude`, `gemini`).
 
-## Features
+**[Website & Docs](https://vanneth-dev.github.io/tele-drive/)** · **[Downloads & Releases](https://github.com/vanneth-dev/tele-drive/releases)** · **[Install Script](install.sh)**
 
-- **Encrypted Telegram Storage:** Files and metadata encrypt in a bounded stream using `age` before upload; keys stay in your OS Keyring with a passphrase recovery envelope in your private channel.
-- **Always-On Background Two-Way Sync (`PC ⇔ Cloud ⇔ PC`):** Install the background service once (`drive service install`), approve a folder (`drive add-folder --remote backups/shared /path/to/my/folder`), and just drop files or folders in—TeleDrive watches and syncs automatically without keeping a terminal open.
-- **Telegram Group Access for Local AI CLIs:** Connect your Telegram groups (read-only messages & photos) or Drive folders to your locally installed `agy`, `codex`, `claude`, or `gemini` CLI in the **AI Assistant** tab.
-- **S3-Compatible Gateway:** Connect apps, AWS CLI, or `rclone` to `127.0.0.1:9000` with SigV4 credentials.
-- **SQLite or PostgreSQL via `.env`:** Runs zero-config on SQLite by default, or switch to PostgreSQL and custom ports via `drive config edit` or the Web UI **Settings** page.
+---
 
-## Download & Install
+## Quick Install
 
-Download the installer (`TeleDrive-*`) or standalone binary (`drive-*`) for your platform from the [Releases](https://github.com/vanneth-dev/tele-drive/releases) page:
+### macOS & Linux (One Command)
 
-- **macOS (Apple Silicon — M1/M2/M3/M4):** `TeleDrive-macOS-Apple-Silicon.dmg` (App installer) or `drive-macOS-Apple-Silicon` (CLI)
-- **macOS (Intel):** `TeleDrive-macOS-Intel.dmg` (App installer) or `drive-macOS-Intel` (CLI)
-- **Windows 11:** `TeleDrive-Windows-Setup.exe` (Setup wizard with optional background auto-start) or `drive-Windows-x64.exe` (CLI)
-- **Ubuntu / Debian:** `TeleDrive-Ubuntu-Debian.deb` (`sudo apt install ./TeleDrive-Ubuntu-Debian.deb`) or `drive-Linux-x64` (CLI)
-
-### Quick Install (macOS & Linux — One Command)
-
-Install TeleDrive, fix macOS Gatekeeper automatically, link the `drive` CLI, start TeleDrive in the background, and enable auto-start on PC/Mac startup in one command:
+Installs TeleDrive, clears macOS Gatekeeper automatically, links the `drive` CLI, starts the background service, and enables auto-start on PC/Mac boot:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/vanneth-dev/tele-drive/main/install.sh | bash
 ```
 
-Prefer the `.dmg` installer on macOS? Open the `.dmg` and double-click **`Install TeleDrive.command`** — it installs `TeleDrive.app`, clears Gatekeeper, links `drive`, and enables auto-start automatically.
+- **macOS GUI installer:** Download `TeleDrive-macOS-Apple-Silicon.dmg` or `TeleDrive-macOS-Intel.dmg` from [Releases](https://github.com/vanneth-dev/tele-drive/releases), open it, and double-click **`Install TeleDrive.command`**.
+- **Windows 11:** Download and run `TeleDrive-Windows-Setup.exe` from [Releases](https://github.com/vanneth-dev/tele-drive/releases).
+- **All installers & CLI binaries:** See the [Docs & Downloads page](https://vanneth-dev.github.io/tele-drive/#downloads).
 
-After installing, update anytime with a single zero-touch command:
+---
+
+## Key Features
+
+- **Streaming `age` Encryption:** Files and metadata encrypt locally before upload. Keys stay in your OS Keyring with a passphrase recovery envelope in your private channel.
+- **Real-Time Two-Way Sync (`PC ⇔ Cloud ⇔ PC`):** Instant sync via local file watching + Telegram MTProto push updates. Supports smart delete propagation, in-place renames/moves without re-uploading, conflict copies, and full version history.
+- **Modern Web File Manager:** Browse, preview (images, video, audio, inline PDF, text), drag-and-drop upload, easy **Move** folder picker + drag-and-drop move, and live progress indicators for bulk operations.
+- **Local AI Agent Access Groups:** Grant read-only access to specific Drive folders or Telegram groups and chat with your local `agy`, `codex`, `claude`, or `gemini` CLI.
+- **S3-Compatible Gateway:** Connect apps, AWS CLI, or `rclone` to `http://127.0.0.1:9000` with SigV4 credentials.
+- **Zero-Config SQLite or PostgreSQL:** Runs on SQLite out of the box, or switch to PostgreSQL via `drive config edit` or Web UI **Settings**.
+
+---
+
+## Background Sync & Daily Commands
+
+Run `drive service start` once — TeleDrive stays in the background and auto-starts automatically on every reboot (Linux `systemd`, macOS `LaunchAgent`, Windows sign-in startup):
 
 ```bash
-drive update
-```
-
-## Run in Background (Auto-Sync on Drop)
-
-To keep `backups/shared` syncing automatically whenever you drop a file or folder into your local folder (even after reboot, with no terminal window needed):
-
-```bash
-# 1. Approve your local folder (use the same --remote on PC(1) and PC(2); re-running updates --remote/--mode)
+# 1. Link a local folder (use the same --remote path on every PC)
 drive add-folder --remote backups/shared /path/to/my/folder
 
-# 2. Install & start the background service (systemd on Linux, LaunchAgent on macOS, HKCU Run on Windows)
-drive service install
+# 2. Start in the background & enable auto-start on PC startup
+drive service start
 
-# Open the running background TeleDrive Web UI (reuses its local login token)
+# 3. Open the Web UI anytime
 drive open
 
-# Check background status anytime
+# Check running & autostart status
 drive service status
-
-# Disable background auto-start anytime
-drive service uninstall
 ```
 
-## How to Check Version, Update, Edit Settings, and Remove
+---
 
-Personal settings (`.env`), the SQLite database (`teledrive.sqlite`), and backup metadata live in your user data directory and are **preserved across updates and uninstalls by default**:
+## Update, Configure & Uninstall
+
+Your personal settings (`.env`), SQLite database, and backup metadata are **always preserved** across updates and uninstalls:
 
 - **Linux:** `~/.local/share/TeleDrive`
 - **macOS:** `~/Library/Application Support/TeleDrive`
 - **Windows:** `%AppData%\TeleDrive`
 
-| Platform & Method | Check Version | Update Version | Edit Settings (`.env`) | Remove / Uninstall (preserves data) |
-| --- | --- | --- | --- | --- |
-| **Linux (`.deb`)** | `drive --version` | `drive update` (or `sudo apt install ./TeleDrive-Ubuntu-Debian.deb`) | `drive config edit` | `sudo apt remove teledrive` |
-| **Linux (Standalone)** | `./drive-Linux-x64 --version` | `./drive-Linux-x64 update` (or verify `sha256sum -c SHA256SUMS.txt` and replace binary) | `./drive-Linux-x64 config edit` | `./drive-Linux-x64 uninstall` |
-| **macOS (`.dmg` App)** | `/Applications/TeleDrive.app/Contents/MacOS/TeleDrive --version` | Run `.../TeleDrive update` or open new `.dmg` and drag `TeleDrive.app` to Applications | `/Applications/TeleDrive.app/Contents/MacOS/TeleDrive config edit` | Run `Uninstall TeleDrive.command` in the `.dmg` (or `.../TeleDrive uninstall`) |
-| **macOS (Standalone)** | `./drive-macOS-Apple-Silicon --version` | `./drive-macOS-Apple-Silicon update` (or verify `shasum -a 256 -c SHA256SUMS.txt` and replace binary) | `./drive-macOS-Apple-Silicon config edit` | `./drive-macOS-Apple-Silicon uninstall` |
-| **Windows (Setup `.exe`)** | `drive.exe --version` | Run `drive.exe update` or run the new `TeleDrive-Windows-Setup.exe` | `drive.exe config edit` | **Settings → Apps → TeleDrive → Uninstall** (or `drive.exe uninstall`) |
-| **Windows (Standalone)** | `.\drive-Windows-x64.exe --version` | `.\drive-Windows-x64.exe update` (or verify SHA-256 and replace `.exe`) | `.\drive-Windows-x64.exe config edit` | `.\drive-Windows-x64.exe service uninstall` then `Remove-Item .\drive-Windows-x64.exe` |
+| Action | Command |
+| --- | --- |
+| **Check version** | `drive --version` |
+| **Zero-touch auto-update** | `drive update` |
+| **Edit `.env` settings** | `drive config edit` |
+| **Uninstall (keeps data)** | `drive uninstall` (or `sudo apt remove teledrive` / `Uninstall TeleDrive.command` / Windows Apps) |
+| **Uninstall + delete local data** | `drive uninstall --purge-data` |
 
-### Updating Version (Step-by-Step)
-1. Check your installed version: `drive --version` (or `drive update --check`).
-2. Run `drive update` — TeleDrive automatically downloads the matching installer/binary for your platform, verifies `SHA256SUMS.txt`, stops any running background instance gracefully, installs the upgrade (via `apt`, `.dmg`, silent Windows Setup, or binary swap), and restarts your background service while preserving `.env`, `teledrive.sqlite`, and backups.
-
-### Removing / Uninstalling (Step-by-Step)
-1. Use the uninstall command from the table above (`sudo apt remove teledrive`, `Uninstall TeleDrive.command`, **Settings → Apps → TeleDrive → Uninstall**, or `drive uninstall`).
-2. Uninstalling gracefully stops TeleDrive, pauses active backups safely (already-uploaded versions remain in Telegram), and removes the app, desktop shortcuts, and background auto-start entry.
-3. Your personal `.env`, SQLite database, and backup metadata are **kept by default**. To delete personal data too, pass `--purge-data` to `drive uninstall` or delete the user data directory listed above.
-
-## Local AI Agent Access Groups (Telegram Groups & Drive Folders)
-
-1. Open **AI Assistant** in the TeleDrive sidebar.
-2. Click **+ New Access Group**, choose **Telegram Group / Channel** (or **TeleDrive Folder**), and pick the group you want your local CLI to read (read-only messages & photos).
-3. Select any locally installed CLI (`agy`, `codex`, `claude`, `gemini`) and ask your question.
+---
 
 ## CLI Reference
 
 ```bash
 drive [serve] [--port 8765] [--s3-port 9000] [--data-dir <dir>] [--no-browser] [--no-setup]
 drive open [--no-browser] [--data-dir <dir>]
-drive service <install|uninstall|status|start|stop> [--data-dir <dir>]
+drive service <start|stop|status|install|uninstall> [--data-dir <dir>]
 drive stop [--data-dir <dir>]
 drive --version
-drive update [--check] [--yes]
+drive update [--check]
 drive uninstall [--yes] [--purge-data]
 drive setup [--data-dir <dir>]
 drive config [edit|show|path|set KEY=VALUE] [--data-dir <dir>]
 drive add-folder [--remote <cloud-prefix>] [--mode bidirectional|backup] [--drive <drive-id>] <path>
-drive s3 create-key [--label <name>]
-drive s3 list-keys
-drive s3 revoke-key <access-key-id>
+drive s3 <create-key|list-keys|revoke-key>
 ```
 
-## Run from Source
+---
+
+## Development & Releases
 
 ```bash
+# Build frontend & run locally
 cd web && npm ci && npm run build && cd ..
 go run ./cmd/drive serve
+
+# Run tests
+make test
 ```
 
-## How to Release
-
-The release version lives in one place: [VERSION](VERSION).
-
-1. Update `VERSION` (e.g. `1.0.0`), commit, and push to `main`.
-2. Tag and push the matching version:
-   ```bash
-   git tag "v$(cat VERSION)"
-   git push origin "v$(cat VERSION)"
-   ```
-3. [.github/workflows/release.yml](.github/workflows/release.yml) verifies the tag matches `VERSION`, stamps `drive --version`, `.deb`, macOS `Info.plist`, and Windows Inno Setup metadata from `VERSION`, generates `SHA256SUMS.txt`, and publishes the GitHub Release.
+To cut a release, update [VERSION](VERSION), commit to `main`, and push a matching tag (`git tag "v$(cat VERSION)" && git push origin "v$(cat VERSION)"`). [.github/workflows/release.yml](.github/workflows/release.yml) builds and publishes all platform installers and `SHA256SUMS.txt` automatically.
