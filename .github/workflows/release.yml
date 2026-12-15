@@ -112,11 +112,11 @@ jobs:
               su - "${SUDO_USER}" -c "systemctl --user disable --now teledrive.service" 2>/dev/null || true
             fi
           fi
-          if pgrep -x drive >/dev/null 2>&1; then
+          if pgrep -f '(^|/)drive serve' >/dev/null 2>&1; then
             echo "Stopping running TeleDrive gracefully (active backups will pause safely and resume on next start)..."
-            pkill -TERM -x drive || true
+            pkill -TERM -f '(^|/)drive serve' || true
             for _ in 1 2 3 4 5; do
-              pgrep -x drive >/dev/null 2>&1 || break
+              pgrep -f '(^|/)drive serve' >/dev/null 2>&1 || break
               sleep 1
             done
           fi

@@ -37,6 +37,17 @@ type Service struct {
 	transferSvc  *transfers.Service
 	tempDir      string
 	maxChunkSize int64
+	onMutation   func(driveID string)
+}
+
+func (s *Service) SetMutationHook(fn func(driveID string)) {
+	s.onMutation = fn
+}
+
+func (s *Service) notifyMutation(driveID string) {
+	if s.onMutation != nil {
+		s.onMutation(driveID)
+	}
 }
 
 func NewService(repo *Repository, driveSvc *drive.Service, tg telegram.Adapter, cryptoSvc *crypto.Service, transferSvc *transfers.Service, tempDir string) *Service {
@@ -182,6 +193,7 @@ func (s *Service) CreateFolder(ctx context.Context, driveID, fullPath string) (F
 		Timestamp: now,
 	}
 	_ = s.commitManifest(ctx, d, fmt.Sprintf("%smkdir.%s.json", manifestPrefix, entry.ID), manifest)
+	s.notifyMutation(driveID)
 	return entry, nil
 }
 
@@ -385,6 +397,7 @@ func (s *Service) Upload(ctx context.Context, driveID, fullPath, contentType str
 	}
 
 	s.transferSvc.Complete(tr.ID, totalPlainSize)
+	s.notifyMutation(driveID)
 	return entry, version, nil
 }
 
@@ -725,6 +738,7 @@ func (s *Service) Rename(ctx context.Context, driveID, fileID, newPath string) (
 			}
 		}
 	}
+	s.notifyMutation(driveID)
 	return entry, nil
 }
 
@@ -808,6 +822,7 @@ func (s *Service) Trash(ctx context.Context, driveID, fileID string) (FileEntry,
 			}
 		}
 	}
+	s.notifyMutation(driveID)
 	return entry, nil
 }
 
@@ -866,6 +881,7 @@ func (s *Service) RestoreFromTrash(ctx context.Context, driveID, fileID string) 
 			}
 		}
 	}
+	s.notifyMutation(driveID)
 	return entry, nil
 }
 
@@ -938,7 +954,11 @@ func (s *Service) permanentDeleteSingle(ctx context.Context, d drive.Drive, entr
 	if err := s.tg.DeleteObjects(ctx, d.ChannelID, keysToDelete); err != nil {
 		return err
 	}
-	return s.repo.HardDeleteFile(d.ID, entry.ID, orphanChunks)
+	if err := s.repo.HardDeleteFile(d.ID, entry.ID, orphanChunks); err != nil {
+		return err
+	}
+	s.notifyMutation(d.ID)
+	return nil
 }
 
 func (s *Service) RebuildFromRemote(ctx context.Context, d drive.Drive) (int, error) {

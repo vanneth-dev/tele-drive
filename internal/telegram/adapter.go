@@ -85,6 +85,12 @@ type Adapter interface {
 	Close() error
 }
 
+// ChannelUpdateNotifier is optionally implemented by Telegram adapters that receive
+// real-time push updates when messages are posted or deleted in an authorized channel.
+type ChannelUpdateNotifier interface {
+	SetChannelUpdateHandler(fn func(channelID string))
+}
+
 type progressReader struct {
 	r          io.Reader
 	onProgress func(int64)

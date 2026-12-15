@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -398,6 +399,10 @@ func runUpdate(args []string) error {
 	case installDeb:
 		_ = os.Chmod(tmpDir, 0o755)
 		_ = os.Chmod(downloadPath, 0o644)
+		// Older .deb prerm scripts ran `pkill -TERM -x drive`, which would terminate `drive update` itself.
+		// Ignore SIGTERM during apt install so the upgrade finishes and restarts TeleDrive cleanly.
+		signal.Ignore(syscall.SIGTERM)
+		defer signal.Reset(syscall.SIGTERM)
 		fmt.Printf("Installing %s automatically...\n", assetName)
 		aptCmd := exec.Command("sudo", "apt", "install", "-y", downloadPath)
 		aptCmd.Stdin = os.Stdin

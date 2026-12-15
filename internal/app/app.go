@@ -96,6 +96,14 @@ func New(opts Options) (*App, error) {
 	filesSvc := files.NewService(filesRepo, driveSvc, tg, cryptoSvc, transferSvc, tempDir)
 	authSvc := auth.NewService(authRepo, tg, driveSvc)
 	backupSvc := backup.NewService(backupRepo, filesSvc)
+	filesSvc.SetMutationHook(func(_ string) {
+		backupSvc.TriggerSync()
+	})
+	if notifier, ok := tg.(telegram.ChannelUpdateNotifier); ok {
+		notifier.SetChannelUpdateHandler(func(_ string) {
+			backupSvc.TriggerSync()
+		})
+	}
 	s3Svc := s3.NewService(s3Repo, driveSvc, filesSvc, kr, tempDir, opts.S3Port)
 	agentsSvc := agents.NewService(agentsRepo, filesSvc, tg, opts.AgentRunner, opts.DataDir)
 

@@ -113,6 +113,8 @@ type GotdClient struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	done      chan struct{}
+
+	onChannelUpdate func(channelID string)
 	phone     string
 	codeHash  string
 
@@ -269,6 +271,18 @@ func (c *GotdClient) startInternal(parent context.Context, apiID int, apiHash st
 
 	storage := &encryptedSessionStorage{dir: c.dataDir, key: key}
 	dispatch := tg.NewUpdateDispatcher()
+	dispatch.OnNewChannelMessage(func(_ context.Context, _ tg.Entities, u *tg.UpdateNewChannelMessage) error {
+		if msg, ok := u.Message.(*tg.Message); ok {
+			if peer, ok := msg.PeerID.(*tg.PeerChannel); ok {
+				c.notifyChannelUpdate(strconv.FormatInt(peer.ChannelID, 10))
+			}
+		}
+		return nil
+	})
+	dispatch.OnDeleteChannelMessages(func(_ context.Context, _ tg.Entities, u *tg.UpdateDeleteChannelMessages) error {
+		c.notifyChannelUpdate(strconv.FormatInt(u.ChannelID, 10))
+		return nil
+	})
 	qr := qrlogin.OnLoginToken(dispatch)
 	td := gotd.NewClient(cfg.APIID, cfg.APIHash, gotd.Options{
 		SessionStorage: storage,
@@ -596,6 +610,24 @@ func (c *GotdClient) persistSelectedChannel(ch *tg.Channel) (Channel, error) {
 	c.status.ChannelTitle = c.cfg.AllowedChannels[c.cfg.PrimaryChannel].Title
 	c.mu.Unlock()
 	return Channel{ID: idStr, Title: ch.Title, IsPrivate: true}, nil
+}
+
+func (c *GotdClient) SetChannelUpdateHandler(fn func(channelID string)) {
+	c.mu.Lock()
+	c.onChannelUpdate = fn
+	c.mu.Unlock()
+}
+
+func (c *GotdClient) notifyChannelUpdate(channelID string) {
+	if !c.IsChannelAllowed(channelID) {
+		return
+	}
+	c.mu.RLock()
+	fn := c.onChannelUpdate
+	c.mu.RUnlock()
+	if fn != nil {
+		go fn(channelID)
+	}
 }
 
 func (c *GotdClient) RegisterAllowedChannel(channelID string) {

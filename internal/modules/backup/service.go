@@ -27,19 +27,33 @@ import (
 var ErrRestoreTargetExists = errors.New("destination file already exists; choose a new destination path to avoid overwriting")
 
 type Service struct {
-	repo     *Repository
-	filesSvc *files.Service
-	mu       sync.Mutex
-	syncMu   sync.Mutex
-	syncing  atomic.Int32
-	watcher  *fsnotify.Watcher
-	cancel   context.CancelFunc
+	repo      *Repository
+	filesSvc  *files.Service
+	mu        sync.Mutex
+	syncMu    sync.Mutex
+	syncing   atomic.Int32
+	watcher   *fsnotify.Watcher
+	cancel    context.CancelFunc
+	triggerCh chan struct{}
 }
 
 func NewService(repo *Repository, filesSvc *files.Service) *Service {
 	return &Service{
-		repo:     repo,
-		filesSvc: filesSvc,
+		repo:      repo,
+		filesSvc:  filesSvc,
+		triggerCh: make(chan struct{}, 1),
+	}
+}
+
+// TriggerSync requests an immediate debounced sync across all enabled folders.
+// Safe to call from Telegram real-time push updates or Cloud Web UI / S3 mutations.
+func (s *Service) TriggerSync() {
+	if s.syncing.Load() > 0 {
+		return
+	}
+	select {
+	case s.triggerCh <- struct{}{}:
+	default:
 	}
 }
 
@@ -90,7 +104,7 @@ func (s *Service) ApproveFolderWithOptions(driveID, localPath, remotePrefix, syn
 		LocalPath:           resolved,
 		RemotePrefix:        cleanPrefix,
 		SyncMode:            mode,
-		ScheduleIntervalSec: 300,
+		ScheduleIntervalSec: 30,
 		Exclusions:          []string{".DS_Store", "*.tmp", ".git"},
 		Enabled:             true,
 		CreatedAt:           time.Now().UTC(),
@@ -156,8 +170,31 @@ func (s *Service) Start(parent context.Context) error {
 	}()
 
 	go s.watchLoop(ctx, watcher)
+	go s.triggerLoop(ctx)
 	go s.scheduleLoop(ctx)
 	return nil
+}
+
+func (s *Service) triggerLoop(ctx context.Context) {
+	debounce := time.NewTimer(time.Hour)
+	debounce.Stop()
+	pending := false
+
+	for {
+		select {
+		case <-ctx.Done():
+			debounce.Stop()
+			return
+		case <-s.triggerCh:
+			if !pending {
+				pending = true
+				debounce.Reset(800 * time.Millisecond)
+			}
+		case <-debounce.C:
+			pending = false
+			_, _ = s.ReconcileAll(ctx)
+		}
+	}
 }
 
 func (s *Service) Stop() {
@@ -230,7 +267,7 @@ func (s *Service) watchLoop(ctx context.Context, watcher *fsnotify.Watcher) {
 			if ev.Has(fsnotify.Write) || ev.Has(fsnotify.Create) || ev.Has(fsnotify.Rename) || ev.Has(fsnotify.Remove) {
 				if !pending {
 					pending = true
-					debounce.Reset(2 * time.Second)
+					debounce.Reset(800 * time.Millisecond)
 				}
 			}
 		case _, ok := <-watcher.Errors:
@@ -245,7 +282,7 @@ func (s *Service) watchLoop(ctx context.Context, watcher *fsnotify.Watcher) {
 }
 
 func (s *Service) scheduleLoop(ctx context.Context) {
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
