@@ -106,8 +106,11 @@ jobs:
           cat > "${PKG_DIR}/DEBIAN/prerm" <<'EOF'
           #!/bin/sh
           set -e
-          if [ -n "${SUDO_USER:-}" ] && command -v systemctl >/dev/null 2>&1; then
-            su - "${SUDO_USER}" -c "systemctl --user disable --now teledrive.service" 2>/dev/null || true
+          ACTION="${1:-}"
+          if [ "$ACTION" = "remove" ] || [ "$ACTION" = "purge" ]; then
+            if [ -n "${SUDO_USER:-}" ] && command -v systemctl >/dev/null 2>&1; then
+              su - "${SUDO_USER}" -c "systemctl --user disable --now teledrive.service" 2>/dev/null || true
+            fi
           fi
           if pgrep -x drive >/dev/null 2>&1; then
             echo "Stopping running TeleDrive gracefully (active backups will pause safely and resume on next start)..."
@@ -244,6 +247,39 @@ jobs:
           </dict>
           </plist>
           EOF
+            cat > "${STAGE}/Install TeleDrive.command" <<'EOF'
+          #!/bin/bash
+          set -e
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          APP_SRC="${DIR}/TeleDrive.app"
+          APP_DST="/Applications/TeleDrive.app"
+          BIN_DST="${APP_DST}/Contents/MacOS/TeleDrive"
+
+          echo "Installing TeleDrive to /Applications..."
+          if [ -x "${BIN_DST}" ]; then
+            "${BIN_DST}" service stop --quiet 2>/dev/null || "${BIN_DST}" stop --quiet 2>/dev/null || true
+          fi
+          rm -rf "${APP_DST}"
+          ditto "${APP_SRC}" "${APP_DST}"
+          xattr -cr "${APP_DST}" 2>/dev/null || true
+          codesign --force --deep --sign - "${APP_DST}" 2>/dev/null || true
+
+          echo "Linking 'drive' CLI to /usr/local/bin/drive..."
+          if [ -w "/usr/local/bin" ] 2>/dev/null; then
+            ln -sf "${BIN_DST}" /usr/local/bin/drive
+          else
+            sudo mkdir -p /usr/local/bin
+            sudo ln -sf "${BIN_DST}" /usr/local/bin/drive
+          fi
+
+          echo "Starting TeleDrive & enabling auto-start on Mac startup..."
+          "${BIN_DST}" service start
+          sleep 1
+          "${BIN_DST}" open || true
+          echo ""
+          echo "Done! TeleDrive is installed and will auto-start on Mac startup."
+          EOF
+            chmod +x "${STAGE}/Install TeleDrive.command"
             cat > "${STAGE}/Uninstall TeleDrive.command" <<'EOF'
           #!/bin/bash
           set -e
@@ -259,6 +295,12 @@ jobs:
           pkill -TERM -x TeleDrive 2>/dev/null || true
           sleep 1
           rm -rf "/Applications/TeleDrive.app"
+          if [ -L "/usr/local/bin/drive" ]; then
+            TARGET="$(readlink /usr/local/bin/drive || true)"
+            if [ "${TARGET}" = "/Applications/TeleDrive.app/Contents/MacOS/TeleDrive" ]; then
+              rm -f /usr/local/bin/drive 2>/dev/null || sudo rm -f /usr/local/bin/drive || true
+            fi
+          fi
           echo "TeleDrive.app removed."
           echo "Your personal settings (.env), SQLite database, and backups in '${HOME}/Library/Application Support/TeleDrive' were preserved."
           EOF

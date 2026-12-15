@@ -3,28 +3,104 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#0F766E" />
     <title>TeleDrive — Local Telegram Drive and S3 Gateway</title>
+    <meta
+      name="description"
+      content="Single-binary private cloud drive backed by Telegram with streaming age encryption, two-way folder sync, S3 gateway, and local AI CLI access groups."
+    />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <style>
       :root {
-        --bg: #ffffff;
-        --surface: #f6f8fa;
-        --surface-hover: #eef2f6;
-        --border: #e5e8ee;
-        --ink: #111827;
-        --muted: #525f75;
-        --subtle: #7c879b;
-        --accent: #0070f3;
-        --accent-hover: #005ad1;
-        --focus: rgba(0, 112, 243, 0.25);
+        color-scheme: light dark;
+
+        --bg-light: #f6faf9;
+        --bg-dark: #071110;
+        --surface-light: #ffffff;
+        --surface-dark: #0d1b19;
+        --surface-2-light: #ebf3f1;
+        --surface-2-dark: #132624;
+        --border-light: #d7e4e1;
+        --border-dark: #1d3532;
+        --ink-light: #0c1a19;
+        --ink-dark: #edf6f5;
+        --muted-light: #445a57;
+        --muted-dark: #93aba8;
+        --subtle-light: #647c78;
+        --subtle-dark: #6f8985;
+        --accent-light: #0f766e;
+        --accent-dark: #2dd4bf;
+        --accent-hover-light: #0b5c56;
+        --accent-hover-dark: #5eead4;
+        --accent-ink-light: #ffffff;
+        --accent-ink-dark: #042421;
+        --accent-soft-light: #e2f3f0;
+        --accent-soft-dark: #102e2b;
+
+        /* Fallback tokens for browsers without light-dark() */
+        --bg: var(--bg-light);
+        --surface: var(--surface-light);
+        --surface-2: var(--surface-2-light);
+        --border: var(--border-light);
+        --ink: var(--ink-light);
+        --muted: var(--muted-light);
+        --subtle: var(--subtle-light);
+        --accent: var(--accent-light);
+        --accent-hover: var(--accent-hover-light);
+        --accent-ink: var(--accent-ink-light);
+        --accent-soft: var(--accent-soft-light);
+
+        --console-bg: #0a1716;
+        --console-bar: #0f211f;
+        --console-border: #1e3835;
+        --console-ink: #eaf5f3;
+        --console-muted: #8ea9a5;
+        --console-accent: #2dd4bf;
+
+        --radius-sm: 8px;
+        --radius-md: 12px;
+        --radius-lg: 16px;
+        --max-w: 1080px;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: var(--bg-dark);
+          --surface: var(--surface-dark);
+          --surface-2: var(--surface-2-dark);
+          --border: var(--border-dark);
+          --ink: var(--ink-dark);
+          --muted: var(--muted-dark);
+          --subtle: var(--subtle-dark);
+          --accent: var(--accent-dark);
+          --accent-hover: var(--accent-hover-dark);
+          --accent-ink: var(--accent-ink-dark);
+          --accent-soft: var(--accent-soft-dark);
+        }
+      }
+
+      @supports (color: light-dark(white, black)) {
+        :root {
+          --bg: light-dark(var(--bg-light), var(--bg-dark));
+          --surface: light-dark(var(--surface-light), var(--surface-dark));
+          --surface-2: light-dark(var(--surface-2-light), var(--surface-2-dark));
+          --border: light-dark(var(--border-light), var(--border-dark));
+          --ink: light-dark(var(--ink-light), var(--ink-dark));
+          --muted: light-dark(var(--muted-light), var(--muted-dark));
+          --subtle: light-dark(var(--subtle-light), var(--subtle-dark));
+          --accent: light-dark(var(--accent-light), var(--accent-dark));
+          --accent-hover: light-dark(var(--accent-hover-light), var(--accent-hover-dark));
+          --accent-ink: light-dark(var(--accent-ink-light), var(--accent-ink-dark));
+          --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+        }
       }
 
       *, *::before, *::after {
@@ -32,15 +108,23 @@
       }
 
       html {
+        scroll-behavior: smooth;
+        accent-color: var(--accent);
         -webkit-font-smoothing: antialiased;
         text-rendering: optimizeLegibility;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
       }
 
       body {
         margin: 0;
         background: var(--bg);
         color: var(--ink);
-        font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         font-size: 16px;
         line-height: 1.6;
       }
@@ -50,46 +134,55 @@
       }
 
       a:focus-visible,
-      button:focus-visible {
+      button:focus-visible,
+      [tabindex="0"]:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
 
-      .page {
-        max-width: 780px;
+      code {
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.86em;
+        background: var(--surface-2);
+        padding: 0.14em 0.42em;
+        border-radius: 5px;
+      }
+
+      .wrap {
+        max-width: var(--max-w);
         margin: 0 auto;
-        padding: 0 24px 96px;
+        padding: 0 24px;
+      }
+
+      /* Header */
+      .site-header {
+        border-bottom: 1px solid var(--border);
+        background: var(--bg);
       }
 
       .nav {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 28px 0;
-        border-bottom: 1px solid var(--border);
+        gap: 20px;
+        min-height: 68px;
       }
 
       .wordmark {
         display: inline-flex;
         align-items: center;
         gap: 10px;
-        font-weight: 600;
+        font-weight: 700;
         font-size: 1.05rem;
-        letter-spacing: -0.02em;
+        letter-spacing: -0.025em;
         text-decoration: none;
       }
 
-      .mark {
-        width: 22px;
-        height: 22px;
-        border-radius: 6px;
-        background: var(--ink);
-        color: var(--bg);
-        display: inline-grid;
-        place-items: center;
-        font-size: 0.72rem;
-        font-weight: 700;
-        letter-spacing: -0.03em;
+      .wordmark img {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        display: block;
       }
 
       .nav-links {
@@ -97,6 +190,7 @@
         align-items: center;
         gap: 24px;
         font-size: 0.92rem;
+        font-weight: 500;
         color: var(--muted);
       }
 
@@ -108,31 +202,35 @@
         color: var(--ink);
       }
 
+      /* Hero */
       .hero {
-        padding: 72px 0 56px;
-        border-bottom: 1px solid var(--border);
+        padding: 64px 0 56px;
+        display: grid;
+        grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+        gap: 44px;
+        align-items: center;
       }
 
-      .hero h1 {
+      .hero-copy h1 {
         margin: 0 0 18px;
-        font-size: clamp(2.15rem, 5vw, 3.15rem);
-        font-weight: 600;
-        line-height: 1.1;
+        font-size: clamp(2.15rem, 4.2vw, 3.25rem);
+        font-weight: 700;
+        line-height: 1.08;
         letter-spacing: -0.035em;
-        max-width: 18ch;
+        max-width: 15ch;
       }
 
-      .hero p {
-        margin: 0 0 32px;
-        font-size: 1.08rem;
+      .hero-copy p {
+        margin: 0 0 28px;
+        font-size: 1.04rem;
         color: var(--muted);
-        max-width: 56ch;
+        max-width: 48ch;
       }
 
       .hero-actions {
         display: flex;
         align-items: center;
-        gap: 18px;
+        gap: 14px;
         flex-wrap: wrap;
       }
 
@@ -140,196 +238,433 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        gap: 8px;
         background: var(--accent);
-        color: #ffffff;
+        color: var(--accent-ink);
         text-decoration: none;
-        font-weight: 500;
-        font-size: 0.95rem;
+        font-weight: 600;
+        font-size: 0.94rem;
         padding: 12px 20px;
-        border-radius: 10px;
-        transition: background 0.15s ease;
+        border-radius: var(--radius-sm);
+        transition: background-color 0.15s ease;
       }
 
       .primary-btn:hover {
         background: var(--accent-hover);
       }
 
-      .secondary-link {
-        font-size: 0.92rem;
-        color: var(--muted);
-        text-decoration: none;
-        border-bottom: 1px solid var(--border);
-        padding-bottom: 2px;
-      }
-
-      .secondary-link:hover {
+      .secondary-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--surface);
         color: var(--ink);
-        border-color: var(--ink);
+        border: 1px solid var(--border);
+        text-decoration: none;
+        font-weight: 500;
+        font-size: 0.92rem;
+        padding: 11px 16px;
+        border-radius: var(--radius-sm);
       }
 
-      .release-meta {
-        font-size: 0.88rem;
+      .secondary-btn:hover {
+        background: var(--surface-2);
+      }
+
+      .hero-meta {
+        margin-top: 16px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        font-size: 0.85rem;
         color: var(--subtle);
       }
 
-      .section {
-        padding: 48px 0;
-        border-bottom: 1px solid var(--border);
+      .version-pill {
+        display: inline-flex;
+        align-items: center;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.78rem;
+        font-weight: 500;
+        padding: 2px 8px;
+        border-radius: 999px;
       }
 
-      .section:last-of-type {
-        border-bottom: none;
-      }
-
-      .section h2 {
-        margin: 0 0 20px;
-        font-size: 1.15rem;
-        font-weight: 600;
-        letter-spacing: -0.02em;
-      }
-
-      .terminal {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 12px;
+      /* Signature Hero Install Console */
+      .console {
+        color-scheme: dark;
+        background: var(--console-bg);
+        color: var(--console-ink);
+        border: 1px solid var(--console-border);
+        border-radius: var(--radius-lg);
         overflow: hidden;
+        box-shadow: 0 18px 40px -24px rgba(4, 28, 25, 0.55);
       }
 
-      .terminal-bar {
+      .console-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 8px 10px 8px 12px;
-        border-bottom: 1px solid var(--border);
         gap: 12px;
-        flex-wrap: wrap;
+        padding: 0 14px 0 8px;
+        background: var(--console-bar);
+        border-bottom: 1px solid var(--console-border);
       }
 
       .os-tabs {
-        display: inline-flex;
-        gap: 4px;
+        display: flex;
+        align-items: stretch;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      .os-tabs::-webkit-scrollbar {
+        display: none;
       }
 
       .os-tab {
+        position: relative;
+        flex: none;
         background: transparent;
         border: none;
-        color: var(--muted);
+        color: var(--console-muted);
         font-family: inherit;
-        font-size: 0.84rem;
+        font-size: 0.85rem;
         font-weight: 500;
-        padding: 6px 10px;
-        border-radius: 7px;
+        padding: 12px 14px;
         cursor: pointer;
       }
 
       .os-tab:hover {
-        color: var(--ink);
-        background: var(--surface-hover);
+        color: var(--console-ink);
       }
 
       .os-tab[aria-selected="true"] {
-        background: var(--bg);
-        color: var(--ink);
-        box-shadow: 0 1px 2px rgba(17, 24, 39, 0.06);
+        color: var(--console-ink);
+      }
+
+      .os-tab[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 10px 0;
+        border-block-end: 2px solid var(--console-accent);
       }
 
       .copy-btn {
-        background: var(--bg);
-        border: 1px solid var(--border);
-        color: var(--ink);
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--console-border);
+        color: var(--console-ink);
         font-family: inherit;
-        font-size: 0.82rem;
+        font-size: 0.8rem;
         font-weight: 500;
-        padding: 5px 11px;
+        padding: 6px 12px;
         border-radius: 7px;
         cursor: pointer;
+        white-space: nowrap;
       }
 
       .copy-btn:hover {
-        background: var(--surface-hover);
+        background: rgba(255, 255, 255, 0.12);
       }
 
-      .terminal pre {
+      .console-panels {
+        display: grid;
+      }
+
+      .console-panel {
+        grid-area: 1 / 1;
+      }
+
+      .console-panel-inner {
+        padding: 20px 18px 18px;
+      }
+
+      .console-cmd {
         margin: 0;
-        padding: 18px 16px;
+        padding: 14px 16px;
+        background: rgba(255, 255, 255, 0.035);
+        border: 1px solid var(--console-border);
+        border-radius: 10px;
         overflow-x: auto;
         font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.84rem;
-        line-height: 1.65;
-        color: var(--ink);
+        font-size: 0.82rem;
+        line-height: 1.6;
+        color: var(--console-ink);
       }
 
-      .downloads-list {
+      .console-prompt {
+        color: var(--console-accent);
+        user-select: none;
+        margin-right: 8px;
+      }
+
+      .console-notes {
+        list-style: none;
+        margin: 16px 0 0;
+        padding: 0;
+        display: grid;
+        gap: 8px;
+        font-size: 0.84rem;
+        color: var(--console-muted);
+      }
+
+      .console-notes li {
+        display: flex;
+        align-items: baseline;
+        gap: 9px;
+      }
+
+      .console-notes li::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--console-accent);
+        flex: none;
+        transform: translateY(-1px);
+      }
+
+      .console-notes code {
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--console-ink);
+      }
+
+      /* Architecture Flow Strip */
+      .flow-section {
+        padding: 24px 0 48px;
+      }
+
+      .flow-strip {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr auto 1fr;
+        align-items: center;
+        gap: 16px;
+        padding: 22px 24px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+      }
+
+      .flow-node h3 {
+        margin: 0 0 4px;
+        font-size: 0.94rem;
+        font-weight: 600;
+      }
+
+      .flow-node p {
+        margin: 0;
+        font-size: 0.86rem;
+        color: var(--muted);
+      }
+
+      .flow-arrow {
+        color: var(--accent);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 1.05rem;
+        font-weight: 500;
+        text-align: center;
+        user-select: none;
+      }
+
+      /* Sections */
+      .section {
+        padding: 56px 0;
+        border-top: 1px solid var(--border);
+      }
+
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 28px;
+      }
+
+      .section-head h2 {
+        margin: 0;
+        font-size: 1.35rem;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+
+      .section-head p {
+        margin: 0;
+        font-size: 0.92rem;
+        color: var(--muted);
+      }
+
+      /* Capabilities Grid */
+      .cap-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 28px 32px;
+      }
+
+      .cap-item {
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
+      }
+
+      .cap-item h3 {
+        margin: 0 0 8px;
+        font-size: 0.98rem;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .cap-item p {
+        margin: 0;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+
+      /* Downloads 2-Column Split */
+      .dl-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 24px;
+      }
+
+      .dl-group {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 20px 22px 8px;
+      }
+
+      .dl-group-title {
+        margin: 0 0 4px;
+        font-size: 0.98rem;
+        font-weight: 600;
+      }
+
+      .dl-group-sub {
+        margin: 0 0 14px;
+        font-size: 0.85rem;
+        color: var(--subtle);
+      }
+
+      .dl-list {
         list-style: none;
         margin: 0;
         padding: 0;
         border-top: 1px solid var(--border);
       }
 
-      .downloads-list li {
-        display: grid;
-        grid-template-columns: 1fr auto auto;
+      .dl-list li {
+        display: flex;
         align-items: center;
-        gap: 16px;
-        padding: 14px 0;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 13px 0;
         border-bottom: 1px solid var(--border);
       }
 
+      .dl-list li:last-child {
+        border-bottom: none;
+      }
+
+      .dl-info {
+        min-width: 0;
+      }
+
       .platform-name {
+        display: block;
         font-weight: 500;
-        font-size: 0.95rem;
+        font-size: 0.92rem;
       }
 
       .platform-file {
+        display: block;
         font-family: "JetBrains Mono", ui-monospace, monospace;
-        font-size: 0.8rem;
+        font-size: 0.77rem;
         color: var(--subtle);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       .dl-action {
-        font-size: 0.88rem;
-        font-weight: 500;
+        flex: none;
+        font-size: 0.86rem;
+        font-weight: 600;
         color: var(--accent);
         text-decoration: none;
+        padding: 6px 12px;
+        border-radius: 7px;
+        background: var(--accent-soft);
       }
 
       .dl-action:hover {
-        text-decoration: underline;
+        background: var(--accent);
+        color: var(--accent-ink);
       }
 
-      .capabilities {
+      /* Day-2 Operations / CLI Lifecycle */
+      .ops-grid {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 28px 36px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 24px;
       }
 
-      .cap h3 {
-        margin: 0 0 6px;
-        font-size: 0.96rem;
+      .ops-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 20px 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .ops-card h3 {
+        margin: 0;
+        font-size: 0.98rem;
         font-weight: 600;
       }
 
-      .cap p {
+      .ops-card p {
         margin: 0;
-        font-size: 0.92rem;
+        font-size: 0.88rem;
         color: var(--muted);
       }
 
-      .footer {
-        padding-top: 32px;
+      .ops-cmd {
+        margin-top: auto;
+        padding: 10px 12px;
+        background: var(--surface-2);
+        border-radius: var(--radius-sm);
+        font-family: "JetBrains Mono", ui-monospace, monospace;
+        font-size: 0.8rem;
+        color: var(--ink);
+        overflow-x: auto;
+      }
+
+      /* Footer */
+      .site-footer {
         border-top: 1px solid var(--border);
+        padding: 28px 0 48px;
+      }
+
+      .footer-inner {
         display: flex;
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 12px;
+        gap: 14px;
         font-size: 0.86rem;
         color: var(--subtle);
       }
 
       .footer-links {
         display: flex;
+        align-items: center;
         gap: 20px;
+        flex-wrap: wrap;
       }
 
       .footer-links a {
@@ -340,244 +675,393 @@
         color: var(--ink);
       }
 
-      @media (max-width: 640px) {
+      @media (max-width: 920px) {
         .hero {
-          padding: 48px 0 40px;
-        }
-        .capabilities {
           grid-template-columns: 1fr;
-          gap: 22px;
+          padding: 44px 0 36px;
+          gap: 32px;
         }
-        .downloads-list li {
-          grid-template-columns: 1fr auto;
+        .cap-grid,
+        .ops-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
         }
-        .platform-file {
-          display: none;
+        .dl-grid {
+          grid-template-columns: 1fr;
+        }
+        .flow-strip {
+          grid-template-columns: 1fr;
+          gap: 12px;
+        }
+        .flow-arrow {
+          text-align: left;
+          transform: rotate(90deg);
+          width: fit-content;
+        }
+      }
+
+      @media (max-width: 600px) {
+        .nav-links {
+          gap: 16px;
+          font-size: 0.86rem;
+        }
+        .cap-grid,
+        .ops-grid {
+          grid-template-columns: 1fr;
+        }
+        .section {
+          padding: 42px 0;
         }
       }
     </style>
   </head>
   <body>
-    <div class="page">
-      <header class="nav">
+    <header class="site-header">
+      <div class="wrap nav">
         <a class="wordmark" href="./">
-          <span class="mark" aria-hidden="true">TD</span>
+          <img src="./favicon.svg" alt="" width="28" height="28" />
           <span>TeleDrive</span>
         </a>
         <nav class="nav-links" aria-label="Primary">
           <a href="#downloads">Downloads</a>
-          <a href="#manage">Update &amp; Remove</a>
-          <a href="https://github.com/vanneth-dev/tele-drive/releases">Releases</a>
+          <a href="#features">Features</a>
+          <a href="#manage">CLI &amp; Updates</a>
           <a href="https://github.com/vanneth-dev/tele-drive">GitHub</a>
         </nav>
-      </header>
+      </div>
+    </header>
 
-      <main>
-        <section class="hero">
-          <h1>Private cloud storage, stored in Telegram.</h1>
+    <main class="wrap">
+      <section class="hero">
+        <div class="hero-copy">
+          <h1>Private cloud storage, backed by Telegram.</h1>
           <p>
-            One local binary with a web file browser, streaming age encryption, two-way PC ⇔ Cloud ⇔ PC folder sync,
-            an S3-compatible gateway, and read-only Access Groups for your local AI CLIs (agy, codex, claude, gemini).
+            One local binary with a web file browser, streaming <code>age</code> encryption, two-way
+            PC ⇔ Cloud ⇔ PC folder sync, an S3 gateway, and read-only Access Groups for local AI CLIs.
           </p>
           <div class="hero-actions">
-            <a class="primary-btn" id="hero-download" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-macOS-Apple-Silicon.dmg">
-              Download TeleDrive
+            <a
+              class="primary-btn"
+              id="hero-download"
+              href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-macOS-Apple-Silicon.dmg"
+            >
+              Download for macOS
             </a>
-            <a class="secondary-link" href="#downloads">All platforms</a>
-            <span class="release-meta" id="release-version">v1.1.2</span>
+            <a class="secondary-btn" href="#downloads">All downloads</a>
           </div>
-        </section>
+          <div class="hero-meta">
+            <span class="version-pill" id="release-version">v1.1.3</span>
+            <span>SHA-256 verified</span>
+            <span>macOS, Linux, and Windows</span>
+          </div>
+        </div>
 
-        <section class="section">
-          <h2>Run locally in seconds</h2>
-          <div class="terminal">
-            <div class="terminal-bar">
-              <div class="os-tabs" role="tablist" aria-label="Operating system">
-                <button class="os-tab" role="tab" aria-selected="true" data-os="mac">macOS</button>
-                <button class="os-tab" role="tab" aria-selected="false" data-os="win">Windows</button>
-                <button class="os-tab" role="tab" aria-selected="false" data-os="linux">Linux</button>
+        <div class="console" aria-label="Quick install">
+          <div class="console-bar">
+            <div class="os-tabs" role="tablist" aria-label="Operating system">
+              <button class="os-tab" type="button" role="tab" id="tab-mac" aria-selected="true" data-os="mac">
+                macOS
+              </button>
+              <button class="os-tab" type="button" role="tab" id="tab-linux" aria-selected="false" data-os="linux" tabindex="-1">
+                Linux
+              </button>
+              <button class="os-tab" type="button" role="tab" id="tab-win" aria-selected="false" data-os="win" tabindex="-1">
+                Windows
+              </button>
+            </div>
+            <button class="copy-btn" id="copy-cmd" type="button">Copy command</button>
+          </div>
+
+          <div class="console-panels">
+            <div class="console-panel" role="tabpanel" id="panel-mac" aria-labelledby="tab-mac" tabindex="0">
+              <div class="console-panel-inner">
+                <pre class="console-cmd"><span class="console-prompt" aria-hidden="true">$</span><span class="cmd-text">curl -fsSL https://raw.githubusercontent.com/vanneth-dev/tele-drive/main/install.sh | bash</span></pre>
+                <ul class="console-notes">
+                  <li>Installs <code>TeleDrive.app</code>, clears Gatekeeper, and links <code>drive</code> automatically.</li>
+                  <li>Starts in the background and enables auto-start on Mac boot via LaunchAgent.</li>
+                  <li>Prefer GUI? Open the <code>.dmg</code> and double-click <code>Install TeleDrive.command</code>.</li>
+                </ul>
               </div>
-              <button class="copy-btn" id="copy-cmd" type="button">Copy command</button>
             </div>
-            <pre id="cmd-output"># After dragging TeleDrive.app to /Applications (fixes macOS Gatekeeper):
-xattr -cr /Applications/TeleDrive.app
-codesign --force --deep --sign - /Applications/TeleDrive.app
-sudo ln -sf /Applications/TeleDrive.app/Contents/MacOS/TeleDrive /usr/local/bin/drive
-open /Applications/TeleDrive.app</pre>
+
+            <div class="console-panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux" hidden="until-found">
+              <div class="console-panel-inner">
+                <pre class="console-cmd"><span class="console-prompt" aria-hidden="true">$</span><span class="cmd-text">curl -fsSL https://raw.githubusercontent.com/vanneth-dev/tele-drive/main/install.sh | bash</span></pre>
+                <ul class="console-notes">
+                  <li>Verifies SHA-256 and installs the Ubuntu/Debian <code>.deb</code> (or standalone binary).</li>
+                  <li>Enables <code>systemd --user</code> auto-start once — runs automatically after every reboot.</li>
+                  <li>Upgrade anytime in one command with <code>drive update</code>.</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="console-panel" role="tabpanel" id="panel-win" aria-labelledby="tab-win" hidden="until-found">
+              <div class="console-panel-inner">
+                <pre class="console-cmd"><span class="console-prompt" aria-hidden="true">&gt;</span><span class="cmd-text">drive.exe service start</span></pre>
+                <ul class="console-notes">
+                  <li>Download and run <code>TeleDrive-Windows-Setup.exe</code> from Downloads below.</li>
+                  <li><code>drive.exe service start</code> enables sign-in auto-start and keeps folders synced.</li>
+                  <li>Open the Web UI anytime with <code>drive.exe open</code> and update via <code>drive.exe update</code>.</li>
+                </ul>
+              </div>
+            </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <section class="section" id="downloads">
-          <h2>Downloads</h2>
-          <ul class="downloads-list">
-            <li>
-              <span class="platform-name">macOS Apple Silicon — M1/M2/M3/M4 (.dmg)</span>
-              <span class="platform-file">TeleDrive-macOS-Apple-Silicon.dmg</span>
-              <a class="dl-action" id="dl-darwin-arm64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-macOS-Apple-Silicon.dmg">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">macOS Intel (.dmg)</span>
-              <span class="platform-file">TeleDrive-macOS-Intel.dmg</span>
-              <a class="dl-action" id="dl-darwin-amd64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-macOS-Intel.dmg">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">Windows 11 (Setup installer)</span>
-              <span class="platform-file">TeleDrive-Windows-Setup.exe</span>
-              <a class="dl-action" id="dl-windows-setup" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-Windows-Setup.exe">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">Ubuntu / Debian (.deb installer)</span>
-              <span class="platform-file">TeleDrive-Ubuntu-Debian.deb</span>
-              <a class="dl-action" id="dl-linux-deb" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-Ubuntu-Debian.deb">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">macOS Apple Silicon (CLI binary)</span>
-              <span class="platform-file">drive-macOS-Apple-Silicon</span>
-              <a class="dl-action" id="dl-darwin-arm64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-macOS-Apple-Silicon">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">macOS Intel (CLI binary)</span>
-              <span class="platform-file">drive-macOS-Intel</span>
-              <a class="dl-action" id="dl-darwin-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-macOS-Intel">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">Windows 11 (CLI binary)</span>
-              <span class="platform-file">drive-Windows-x64.exe</span>
-              <a class="dl-action" id="dl-windows-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-Windows-x64.exe">Download</a>
-            </li>
-            <li>
-              <span class="platform-name">Linux x64 (CLI binary)</span>
-              <span class="platform-file">drive-Linux-x64</span>
-              <a class="dl-action" id="dl-linux-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-Linux-x64">Download</a>
-            </li>
-          </ul>
-        </section>
+      <section class="flow-section" aria-label="How TeleDrive works">
+        <div class="flow-strip">
+          <div class="flow-node">
+            <h3>Your machine</h3>
+            <p>Approved folders, web browser UI at <code>127.0.0.1:8765</code>, S3 apps on <code>:9000</code>, and local AI CLIs.</p>
+          </div>
+          <div class="flow-arrow" aria-hidden="true">⇔</div>
+          <div class="flow-node">
+            <h3>Local TeleDrive engine</h3>
+            <p>Encrypts files and metadata in a bounded stream with <code>age</code>. Keys stay in your OS Keyring.</p>
+          </div>
+          <div class="flow-arrow" aria-hidden="true">⇔</div>
+          <div class="flow-node">
+            <h3>Your private Telegram channel</h3>
+            <p>Stores encrypted chunks with full version history and syncs changes across all your linked devices.</p>
+          </div>
+        </div>
+      </section>
 
-        <section class="section">
+      <section class="section" id="features">
+        <div class="section-head">
           <h2>What runs on your machine</h2>
-          <div class="capabilities">
-            <div class="cap">
-              <h3>Encrypted before upload</h3>
-              <p>
-                Files and remote metadata encrypt in a bounded stream using age. Keys stay in your OS Keyring
-                with a passphrase recovery envelope in your private channel.
-              </p>
-            </div>
-            <div class="cap">
-              <h3>Two-way PC ⇔ Cloud ⇔ PC sync</h3>
-              <p>
-                Link folders across machines with <code>drive add-folder --remote backups/shared &lt;path&gt;</code>.
-                Edits and deletes sync safely with conflict copies and full version history.
-              </p>
-            </div>
-            <div class="cap">
-              <h3>Local AI Agent Access Groups</h3>
-              <p>
-                Create read-only Access Groups for specific Drive folders or photos, then chat directly with
-                your locally installed <code>agy</code>, <code>codex</code>, <code>claude</code>, or <code>gemini</code> CLI.
-              </p>
-            </div>
-            <div class="cap">
-              <h3>S3 gateway for your apps</h3>
-              <p>
-                Connect Next.js, Go, Python, Laravel, AWS CLI, or rclone to 127.0.0.1:9000 using standard
-                SigV4 credentials and path-style buckets.
-              </p>
-            </div>
-            <div class="cap">
-              <h3>Easy .env config &amp; updates</h3>
-              <p>
-                Edit your canonical <code>.env</code> with validation via <code>drive config edit</code> or Web Settings,
-                and upgrade cleanly with <code>drive update</code> while preserving your database and backups.
-              </p>
-            </div>
-            <div class="cap">
-              <h3>Clean uninstall, data preserved</h3>
-              <p>
-                Remove TeleDrive anytime via <code>drive uninstall</code>, <code>apt remove</code>, Windows Apps,
-                or the macOS uninstaller — your settings and SQLite database stay safe by default.
-              </p>
-            </div>
+          <p>Zero third-party servers. Everything executes locally on loopback.</p>
+        </div>
+        <div class="cap-grid">
+          <div class="cap-item">
+            <h3>Encrypted before upload</h3>
+            <p>
+              Files and remote metadata encrypt in a bounded stream using <code>age</code>. Keys stay in your OS
+              Keyring with a passphrase recovery envelope in your private channel.
+            </p>
           </div>
-        </section>
-        <section class="section" id="manage">
-          <h2>Background Auto-Sync, Updates &amp; Removal</h2>
-          <div class="capabilities">
-            <div class="cap">
-              <h3>Run in the background</h3>
-              <p>
-                Approve your folder once (<code>drive add-folder --remote backups/shared /path/to/my/folder</code>)
-                and enable always-on sync with <code>drive service install</code> (open the Web UI anytime with
-                <code>drive open</code>). Drop any file or folder in and it syncs automatically on Linux
-                (systemd), macOS (LaunchAgent), and Windows (sign-in startup).
-              </p>
-            </div>
-            <div class="cap">
-              <h3>How to update version</h3>
-              <p>
-                Check your version with <code>drive --version</code> and upgrade via <code>drive update</code>
-                (downloads, verifies <code>SHA256SUMS.txt</code>, and upgrades using your install method). Or
-                install the latest <code>.deb</code>, <code>.dmg</code>, or <code>Setup.exe</code> directly — your
-                <code>.env</code>, database, and backups are always preserved.
-              </p>
-            </div>
-            <div class="cap">
-              <h3>How to remove / uninstall</h3>
-              <p>
-                Linux <code>.deb</code>: <code>sudo apt remove teledrive</code>. macOS: run
-                <code>Uninstall TeleDrive.command</code> inside the <code>.dmg</code>. Windows:
-                <strong>Settings → Apps → TeleDrive → Uninstall</strong>. Standalone:
-                <code>drive uninstall</code>. Background services and shortcuts are removed while personal data
-                is preserved (pass <code>--purge-data</code> to also delete local data).
-              </p>
-            </div>
-            <div class="cap">
-              <h3>Edit .env settings safely</h3>
-              <p>
-                Run <code>drive config edit</code> from any directory (or edit in Web UI <strong>Settings</strong>).
-                Edits are validated before saving, secrets stay masked, and invalid edits never overwrite your
-                working configuration.
-              </p>
-            </div>
+          <div class="cap-item">
+            <h3>Two-way PC ⇔ Cloud ⇔ PC sync</h3>
+            <p>
+              Approve any folder with <code>drive add-folder --remote backups/shared &lt;path&gt;</code>. Edits and
+              deletes sync across machines with conflict copies and version history.
+            </p>
           </div>
-        </section>
-      </main>
+          <div class="cap-item">
+            <h3>Local AI Agent Access Groups</h3>
+            <p>
+              Grant read-only access to specific Drive folders or Telegram groups, then query them directly with
+              your local <code>agy</code>, <code>codex</code>, <code>claude</code>, or <code>gemini</code> CLI.
+            </p>
+          </div>
+          <div class="cap-item">
+            <h3>S3 gateway for your apps</h3>
+            <p>
+              Connect Next.js, Go, Python, Laravel, AWS CLI, or <code>rclone</code> to <code>127.0.0.1:9000</code>
+              using standard SigV4 credentials and path-style buckets.
+            </p>
+          </div>
+          <div class="cap-item">
+            <h3>Always-on background service</h3>
+            <p>
+              Run <code>drive service start</code> once to install and enable auto-start on boot across Linux
+              (systemd), macOS (LaunchAgent), and Windows.
+            </p>
+          </div>
+          <div class="cap-item">
+            <h3>SQLite or PostgreSQL via .env</h3>
+            <p>
+              Starts zero-config on SQLite by default, or switch to PostgreSQL and custom ports safely with
+              <code>drive config edit</code> or Web UI Settings.
+            </p>
+          </div>
+        </div>
+      </section>
 
-      <footer class="footer">
+      <section class="section" id="downloads">
+        <div class="section-head">
+          <h2>Downloads</h2>
+          <p>All release artifacts are verified against <code>SHA256SUMS.txt</code>.</p>
+        </div>
+        <div class="dl-grid">
+          <div class="dl-group">
+            <h3 class="dl-group-title">Installers</h3>
+            <p class="dl-group-sub">Recommended for desktop apps and automatic updates.</p>
+            <ul class="dl-list">
+              <li>
+                <div class="dl-info">
+                  <span class="platform-name">macOS Apple Silicon (M1–M4)</span>
+                  <span class="platform-file">TeleDrive-macOS-Apple-Silicon.dmg</span>
+                </div>
+                <a class="dl-action" id="dl-darwin-arm64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-macOS-Apple-Silicon.dmg">Download</a>
+              </li>
+              <li>
+                <div class="dl-info">
+                  <span class="platform-name">macOS Intel</span>
+                  <span class="platform-file">TeleDrive-macOS-Intel.dmg</span>
+                </div>
+                <a class="dl-action" id="dl-darwin-amd64-dmg" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-macOS-Intel.dmg">Download</a>
+              </li>
+              <li>
+                <div class="dl-info">
+                  <span class="platform-name">Ubuntu / Debian (.deb)</span>
+                  <span class="platform-file">TeleDrive-Ubuntu-Debian.deb</span>
+                </div>
+                <a class="dl-action" id="dl-linux-deb" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-Ubuntu-Debian.deb">Download</a>
+              </li>
+              <li>
+                <div class="dl-info">
+                  <span class="platform-name">Windows 11 (Setup)</span>
+                  <span class="platform-file">TeleDrive-Windows-Setup.exe</span>
+                </div>
+                <a class="dl-action" id="dl-windows-setup" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/TeleDrive-Windows-Setup.exe">Download</a>
+              </li>
+            </ul>
+          </div>
+
+          <div class="dl-group">
+            <h3 class="dl-group-title">Standalone CLI binaries</h3>
+            <p class="dl-group-sub">Single self-contained executable with no installer needed.</p>
+            <ul class="dl-list">
+              <li>
+                <div class="dl-info">
+                  <span class="platform-name">macOS Apple Silicon</span>
+                  <span class="platform-file">drive-macOS-Apple-Silicon</span>
+                </div>
+                <a class="dl-action" id="dl-darwin-arm64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-macOS-Apple-Silicon">Download</a>
+              </li>
+              <li>
+                <div class="dl-info">
+                  <span class="platform-name">macOS Intel</span>
+                  <span class="platform-file">drive-macOS-Intel</span>
+                </div>
+                <a class="dl-action" id="dl-darwin-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-macOS-Intel">Download</a>
+              </li>
+              <li>
+                <div class="dl-info">
+                  <span class="platform-name">Linux x64</span>
+                  <span class="platform-file">drive-Linux-x64</span>
+                </div>
+                <a class="dl-action" id="dl-linux-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-Linux-x64">Download</a>
+              </li>
+              <li>
+                <div class="dl-info">
+                  <span class="platform-name">Windows x64</span>
+                  <span class="platform-file">drive-Windows-x64.exe</span>
+                </div>
+                <a class="dl-action" id="dl-windows-amd64" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/drive-Windows-x64.exe">Download</a>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="manage">
+        <div class="section-head">
+          <h2>Background sync, updates, and removal</h2>
+          <p>Personal settings (<code>.env</code>), SQLite database, and backups are preserved by default.</p>
+        </div>
+        <div class="ops-grid">
+          <div class="ops-card">
+            <h3>Start once, sync forever</h3>
+            <p>
+              Approve a folder and start the background service once. TeleDrive auto-starts after every reboot;
+              open the Web UI anytime with <code>drive open</code>.
+            </p>
+            <div class="ops-cmd">drive add-folder --remote backups/shared ~/Docs<br />drive service start</div>
+          </div>
+
+          <div class="ops-card">
+            <h3>Zero-touch updates</h3>
+            <p>
+              Downloads the matching release for your OS, verifies <code>SHA256SUMS.txt</code>, installs the upgrade,
+              and restarts your background service automatically.
+            </p>
+            <div class="ops-cmd">drive update</div>
+          </div>
+
+          <div class="ops-card">
+            <h3>Clean uninstall</h3>
+            <p>
+              Stops active backups safely and removes the app and auto-start entry while keeping local data
+              intact (pass <code>--purge-data</code> to delete local data too).
+            </p>
+            <div class="ops-cmd">drive uninstall</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
         <span>TeleDrive</span>
         <div class="footer-links">
           <a href="https://github.com/vanneth-dev/tele-drive/releases">Releases</a>
           <a id="checksums-link" href="https://github.com/vanneth-dev/tele-drive/releases/latest/download/SHA256SUMS.txt">SHA-256 Checksums</a>
           <a href="https://github.com/vanneth-dev/tele-drive">Source on GitHub</a>
         </div>
-      </footer>
-    </div>
+      </div>
+    </footer>
 
     <script>
-      const commands = {
-        mac: "# After dragging TeleDrive.app to /Applications (fixes macOS Gatekeeper):\nxattr -cr /Applications/TeleDrive.app\ncodesign --force --deep --sign - /Applications/TeleDrive.app\nsudo ln -sf /Applications/TeleDrive.app/Contents/MacOS/TeleDrive /usr/local/bin/drive\nopen /Applications/TeleDrive.app",
-        win: ".\\drive-Windows-x64.exe serve",
-        linux: "sudo apt install ./TeleDrive-Ubuntu-Debian.deb\ndrive serve",
+      const tabs = Array.from(document.querySelectorAll('.os-tab[role="tab"]'));
+      const panels = {
+        mac: document.getElementById("panel-mac"),
+        linux: document.getElementById("panel-linux"),
+        win: document.getElementById("panel-win"),
       };
-
-      const cmdOutput = document.getElementById("cmd-output");
-      const tabs = document.querySelectorAll(".os-tab");
       const copyBtn = document.getElementById("copy-cmd");
       const heroBtn = document.getElementById("hero-download");
 
-      function selectOS(os) {
-        tabs.forEach((btn) => {
-          btn.setAttribute("aria-selected", btn.dataset.os === os ? "true" : "false");
-        });
-        cmdOutput.textContent = commands[os] || commands.mac;
+      let activeOS = "mac";
+
+      function selectOS(os, { focus = false } = {}) {
+        if (!panels[os]) os = "mac";
+        activeOS = os;
+        for (const tab of tabs) {
+          const isSelected = tab.dataset.os === os;
+          tab.setAttribute("aria-selected", String(isSelected));
+          tab.tabIndex = isSelected ? 0 : -1;
+          if (isSelected && focus) {
+            tab.focus();
+            tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }
+        }
+        for (const [key, panel] of Object.entries(panels)) {
+          const isSelected = key === os;
+          if (isSelected) {
+            panel.hidden = false;
+            panel.setAttribute("tabindex", "0");
+          } else {
+            panel.hidden = "until-found";
+            panel.removeAttribute("tabindex");
+          }
+        }
       }
 
-      tabs.forEach((btn) => {
-        btn.addEventListener("click", () => selectOS(btn.dataset.os));
+      tabs.forEach((tab, index) => {
+        tab.addEventListener("click", () => selectOS(tab.dataset.os));
+        tab.addEventListener("keydown", (event) => {
+          let next = null;
+          if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+          else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+          else if (event.key === "Home") next = 0;
+          else if (event.key === "End") next = tabs.length - 1;
+          if (next !== null) {
+            event.preventDefault();
+            selectOS(tabs[next].dataset.os, { focus: true });
+          }
+        });
       });
 
+      for (const [key, panel] of Object.entries(panels)) {
+        panel.addEventListener("beforematch", () => selectOS(key));
+      }
+
       copyBtn.addEventListener("click", () => {
-        navigator.clipboard?.writeText(cmdOutput.textContent).then(() => {
+        const text = panels[activeOS]?.querySelector(".cmd-text")?.textContent?.trim();
+        if (!text) return;
+        navigator.clipboard?.writeText(text).then(() => {
           copyBtn.textContent = "Copied";
           setTimeout(() => {
             copyBtn.textContent = "Copy command";
@@ -587,15 +1071,15 @@ open /Applications/TeleDrive.app</pre>
 
       const ua = navigator.userAgent.toLowerCase();
       let detectedKey = "TeleDrive-macOS-Apple-Silicon.dmg";
-      let detectedLabel = "Download for macOS (Apple Silicon)";
+      let detectedLabel = "Download for macOS";
       if (ua.includes("win")) {
         selectOS("win");
         detectedKey = "TeleDrive-Windows-Setup.exe";
-        detectedLabel = "Download installer for Windows";
+        detectedLabel = "Download for Windows";
       } else if (ua.includes("linux")) {
         selectOS("linux");
         detectedKey = "TeleDrive-Ubuntu-Debian.deb";
-        detectedLabel = "Download .deb for Linux";
+        detectedLabel = "Download for Linux (.deb)";
       } else {
         selectOS("mac");
       }
@@ -621,7 +1105,8 @@ open /Applications/TeleDrive.app</pre>
           for (const asset of rel.assets || []) {
             const id = map[asset.name];
             if (id && asset.browser_download_url) {
-              document.getElementById(id).href = asset.browser_download_url;
+              const el = document.getElementById(id);
+              if (el) el.href = asset.browser_download_url;
             }
             if (asset.name === detectedKey && asset.browser_download_url) {
               heroBtn.href = asset.browser_download_url;

@@ -19,31 +19,20 @@ Download the installer (`TeleDrive-*`) or standalone binary (`drive-*`) for your
 - **Windows 11:** `TeleDrive-Windows-Setup.exe` (Setup wizard with optional background auto-start) or `drive-Windows-x64.exe` (CLI)
 - **Ubuntu / Debian:** `TeleDrive-Ubuntu-Debian.deb` (`sudo apt install ./TeleDrive-Ubuntu-Debian.deb`) or `drive-Linux-x64` (CLI)
 
-### macOS First-Run (Gatekeeper & `drive` CLI)
+### Quick Install (macOS & Linux — One Command)
 
-Because TeleDrive is not notarized with a paid Apple Developer ID, macOS may show *"TeleDrive is damaged and can't be opened"* after downloading the `.dmg`. After dragging `TeleDrive.app` to `/Applications` (or to install directly from `~/Downloads`), run:
+Install TeleDrive, fix macOS Gatekeeper automatically, link the `drive` CLI, start TeleDrive in the background, and enable auto-start on PC/Mac startup in one command:
 
 ```bash
-# Clear quarantine, ad-hoc sign, and open TeleDrive.app
-xattr -cr /Applications/TeleDrive.app
-codesign --force --deep --sign - /Applications/TeleDrive.app
-open /Applications/TeleDrive.app
-
-# Optional: link the `drive` CLI command to TeleDrive.app so both stay in sync
-sudo ln -sf /Applications/TeleDrive.app/Contents/MacOS/TeleDrive /usr/local/bin/drive
+curl -fsSL https://raw.githubusercontent.com/vanneth-dev/tele-drive/main/install.sh | bash
 ```
 
-Or install directly from the `.dmg` in `~/Downloads` in one step:
+Prefer the `.dmg` installer on macOS? Open the `.dmg` and double-click **`Install TeleDrive.command`** — it installs `TeleDrive.app`, clears Gatekeeper, links `drive`, and enables auto-start automatically.
+
+After installing, update anytime with a single zero-touch command:
 
 ```bash
-hdiutil attach ~/Downloads/TeleDrive-macOS-Apple-Silicon.dmg -nobrowse -mountpoint /tmp/td-dmg && \
-rm -rf /Applications/TeleDrive.app && \
-cp -R /tmp/td-dmg/TeleDrive.app /Applications/ && \
-hdiutil detach /tmp/td-dmg && \
-xattr -cr /Applications/TeleDrive.app && \
-codesign --force --deep --sign - /Applications/TeleDrive.app && \
-sudo ln -sf /Applications/TeleDrive.app/Contents/MacOS/TeleDrive /usr/local/bin/drive && \
-open /Applications/TeleDrive.app
+drive update
 ```
 
 ## Run in Background (Auto-Sync on Drop)

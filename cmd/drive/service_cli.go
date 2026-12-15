@@ -46,8 +46,7 @@ func runService(args []string) error {
 	case "start":
 		return startBackgroundService(dataDir, *dataDirFlag, *quiet)
 	case "stop":
-		_, err := stopRunningInstance(dataDir, *quiet)
-		return err
+		return stopBackgroundService(dataDir, *quiet)
 	default:
 		return fmt.Errorf("unknown service subcommand: %s (expected install, uninstall, status, start, or stop)", sub)
 	}
@@ -88,6 +87,53 @@ func buildServiceExecArgs(dataDirOverride string) []string {
 	return args
 }
 
+func isLinuxServiceActive() bool {
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		return false
+	}
+	return exec.Command("systemctl", "--user", "is-active", "--quiet", linuxServiceName).Run() == nil
+}
+
+func isLinuxServiceEnabled() bool {
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		return false
+	}
+	out, err := exec.Command("systemctl", "--user", "is-enabled", linuxServiceName).Output()
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(out)) == "enabled"
+}
+
+func isAutostartEnabled() bool {
+	switch runtime.GOOS {
+	case "linux":
+		unitPath, err := linuxServiceUnitPath()
+		if err != nil {
+			return false
+		}
+		if _, err := os.Stat(unitPath); err != nil {
+			return false
+		}
+		if _, err := exec.LookPath("systemctl"); err == nil {
+			return isLinuxServiceEnabled()
+		}
+		return true
+	case "darwin":
+		plistPath, err := macosPlistPath()
+		if err != nil {
+			return false
+		}
+		_, err = os.Stat(plistPath)
+		return err == nil
+	case "windows":
+		out, err := exec.Command("reg", "query", windowsRunRegPath, "/v", windowsRunRegName).Output()
+		return err == nil && strings.Contains(string(out), windowsRunRegName)
+	default:
+		return false
+	}
+}
+
 func installBackgroundService(dataDir, dataDirOverride string, quiet bool) error {
 	execPath, err := resolveExecPath()
 	if err != nil {
@@ -123,10 +169,15 @@ WantedBy=default.target
 		}
 		if _, err := exec.LookPath("systemctl"); err == nil {
 			_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
+			if !isLinuxServiceActive() {
+				if _, alive := readRunningPID(dataDir); alive {
+					_, _ = stopRunningInstance(dataDir, true)
+				}
+			}
 			if err := exec.Command("systemctl", "--user", "enable", "--now", linuxServiceName).Run(); err == nil {
 				if !quiet {
 					fmt.Printf("Installed and started background service (%s).\n", unitPath)
-					fmt.Println("TeleDrive will now auto-start on login and sync any files or folders dropped into your approved folders.")
+					fmt.Println("TeleDrive will now auto-start on PC startup and sync any files or folders dropped into your approved folders.")
 				}
 				return nil
 			}
@@ -176,6 +227,9 @@ WantedBy=default.target
 			return err
 		}
 		_ = exec.Command("launchctl", "unload", plistPath).Run()
+		if _, alive := readRunningPID(dataDir); alive {
+			_, _ = stopRunningInstance(dataDir, true)
+		}
 		if err := exec.Command("launchctl", "load", "-w", plistPath).Run(); err != nil {
 			return fmt.Errorf("wrote %s but launchctl load failed: %w", plistPath, err)
 		}
@@ -191,7 +245,7 @@ WantedBy=default.target
 			return fmt.Errorf("failed to register Windows autostart entry: %w", err)
 		}
 		if _, alive := readRunningPID(dataDir); !alive {
-			_ = startBackgroundService(dataDir, dataDirOverride, true)
+			_ = startDetachedBackgroundService(dataDir, dataDirOverride, true)
 		}
 		if !quiet {
 			fmt.Println("Enabled Windows background auto-start (HKCU Run) and started TeleDrive in the background.")
@@ -232,6 +286,26 @@ func uninstallBackgroundService(dataDir string, quiet bool) error {
 }
 
 func startBackgroundService(dataDir, dataDirOverride string, quiet bool) error {
+	if pid, alive := readRunningPID(dataDir); alive && isAutostartEnabled() {
+		if !quiet {
+			fmt.Printf("TeleDrive is already running in the background (PID %d) with autostart enabled.\n", pid)
+		}
+		return nil
+	}
+	if err := installBackgroundService(dataDir, dataDirOverride, quiet); err == nil {
+		// On headless Linux without a systemd user session, installBackgroundService writes the unit
+		// file but cannot start it via systemctl; fall back to launching a detached background process.
+		if runtime.GOOS == "linux" && !isLinuxServiceActive() {
+			if _, alive := readRunningPID(dataDir); !alive {
+				return startDetachedBackgroundService(dataDir, dataDirOverride, quiet)
+			}
+		}
+		return nil
+	}
+	return startDetachedBackgroundService(dataDir, dataDirOverride, quiet)
+}
+
+func startDetachedBackgroundService(dataDir, dataDirOverride string, quiet bool) error {
 	if pid, alive := readRunningPID(dataDir); alive {
 		if !quiet {
 			fmt.Printf("TeleDrive is already running in the background (PID %d).\n", pid)
@@ -263,6 +337,28 @@ func startBackgroundService(dataDir, dataDirOverride string, quiet bool) error {
 	return nil
 }
 
+func stopBackgroundService(dataDir string, quiet bool) error {
+	switch runtime.GOOS {
+	case "linux":
+		if isLinuxServiceActive() {
+			if err := exec.Command("systemctl", "--user", "stop", linuxServiceName).Run(); err == nil {
+				if !quiet {
+					fmt.Println("TeleDrive background service stopped cleanly (autostart remains enabled; run `drive service uninstall` to disable).")
+				}
+				return nil
+			}
+		}
+	case "darwin":
+		if plistPath, err := macosPlistPath(); err == nil {
+			if _, err := os.Stat(plistPath); err == nil {
+				_ = exec.Command("launchctl", "unload", plistPath).Run()
+			}
+		}
+	}
+	_, err := stopRunningInstance(dataDir, quiet)
+	return err
+}
+
 func statusBackgroundService(dataDir string) error {
 	pid, alive := readRunningPID(dataDir)
 	if alive {
@@ -278,11 +374,19 @@ func statusBackgroundService(dataDir string) error {
 	case "linux":
 		if unitPath, err := linuxServiceUnitPath(); err == nil {
 			if _, err := os.Stat(unitPath); err == nil {
-				fmt.Printf("Autostart: enabled (%s)\n", unitPath)
+				if _, err := exec.LookPath("systemctl"); err == nil {
+					if isLinuxServiceEnabled() {
+						fmt.Printf("Autostart: enabled (%s)\n", unitPath)
+					} else {
+						fmt.Printf("Autostart: disabled (%s) — run `drive service start` to enable\n", unitPath)
+					}
+					return nil
+				}
+				fmt.Printf("Autostart: unit present (%s)\n", unitPath)
 				return nil
 			}
 		}
-		fmt.Println("Autostart: not installed (run `drive service install` to enable)")
+		fmt.Println("Autostart: not installed (run `drive service start` to enable)")
 	case "darwin":
 		if plistPath, err := macosPlistPath(); err == nil {
 			if _, err := os.Stat(plistPath); err == nil {
@@ -290,13 +394,13 @@ func statusBackgroundService(dataDir string) error {
 				return nil
 			}
 		}
-		fmt.Println("Autostart: not installed (run `drive service install` to enable)")
+		fmt.Println("Autostart: not installed (run `drive service start` to enable)")
 	case "windows":
 		out, err := exec.Command("reg", "query", windowsRunRegPath, "/v", windowsRunRegName).Output()
 		if err == nil && strings.Contains(string(out), windowsRunRegName) {
 			fmt.Println("Autostart: enabled (HKCU Run)")
 		} else {
-			fmt.Println("Autostart: not installed (run `drive.exe service install` to enable)")
+			fmt.Println("Autostart: not installed (run `drive.exe service start` to enable)")
 		}
 	}
 	return nil

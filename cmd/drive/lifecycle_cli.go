@@ -391,10 +391,13 @@ func runUpdate(args []string) error {
 		fmt.Println("Verified SHA-256 checksum.")
 	}
 
+	wasAutostart := isAutostartEnabled()
 	wasRunning, _ := stopRunningInstance(dataDir, false)
 
 	switch kind {
 	case installDeb:
+		_ = os.Chmod(tmpDir, 0o755)
+		_ = os.Chmod(downloadPath, 0o644)
 		fmt.Printf("Installing %s automatically...\n", assetName)
 		aptCmd := exec.Command("sudo", "apt", "install", "-y", downloadPath)
 		aptCmd.Stdin = os.Stdin
@@ -403,7 +406,7 @@ func runUpdate(args []string) error {
 		if err := aptCmd.Run(); err != nil {
 			return fmt.Errorf("automatic apt install failed: %w", err)
 		}
-		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning)
+		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning, wasAutostart)
 		fmt.Printf("Updated TeleDrive to %s! Your settings, database, and backups in %s are preserved.\n", latest, dataDir)
 		return nil
 
@@ -412,7 +415,7 @@ func runUpdate(args []string) error {
 		if err := upgradeMacOSDMG(downloadPath); err != nil {
 			return fmt.Errorf("automatic macOS upgrade failed: %w", err)
 		}
-		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning)
+		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning, wasAutostart)
 		fmt.Printf("Updated TeleDrive to %s! Your settings, database, and backups in %s are preserved.\n", latest, dataDir)
 		return nil
 
@@ -424,7 +427,7 @@ func runUpdate(args []string) error {
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("automatic Windows upgrade failed: %w", err)
 		}
-		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning)
+		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning, wasAutostart)
 		fmt.Printf("Updated TeleDrive to %s! Your settings, database, and backups in %s are preserved.\n", latest, dataDir)
 		return nil
 
@@ -445,7 +448,7 @@ func runUpdate(args []string) error {
 				return err
 			}
 		}
-		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning)
+		restartAfterUpdate(dataDir, *dataDirFlag, wasRunning, wasAutostart)
 		fmt.Printf("Updated %s to TeleDrive %s! Your settings, database, and backups in %s are preserved.\n", execPath, latest, dataDir)
 		return nil
 	}
@@ -471,15 +474,18 @@ func upgradeMacOSDMG(dmgPath string) error {
 	if err := exec.Command("ditto", srcApp, dstApp).Run(); err != nil {
 		return err
 	}
-	_ = exec.Command("xattr", "-rd", "com.apple.quarantine", dstApp).Run()
+	_ = exec.Command("xattr", "-cr", dstApp).Run()
+	_ = exec.Command("codesign", "--force", "--deep", "--sign", "-", dstApp).Run()
 	return nil
 }
 
-func restartAfterUpdate(dataDir, dataDirOverride string, wasRunning bool) {
+func restartAfterUpdate(dataDir, dataDirOverride string, wasRunning, wasAutostart bool) {
 	switch runtime.GOOS {
 	case "linux":
 		if unitPath, err := linuxServiceUnitPath(); err == nil {
-			if _, err := os.Stat(unitPath); err == nil {
+			if _, err := os.Stat(unitPath); err == nil && (wasAutostart || isLinuxServiceEnabled()) {
+				_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
+				_ = exec.Command("systemctl", "--user", "enable", "--now", linuxServiceName).Run()
 				_ = exec.Command("systemctl", "--user", "restart", linuxServiceName).Run()
 				return
 			}
@@ -494,7 +500,7 @@ func restartAfterUpdate(dataDir, dataDirOverride string, wasRunning bool) {
 		}
 	}
 	if wasRunning {
-		_ = startBackgroundService(dataDir, dataDirOverride, false)
+		_ = startDetachedBackgroundService(dataDir, dataDirOverride, false)
 	}
 }
 
