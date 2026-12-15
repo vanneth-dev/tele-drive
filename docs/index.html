@@ -296,6 +296,7 @@
       /* Signature Hero Install Console */
       .console {
         color-scheme: dark;
+        min-width: 0;
         background: var(--console-bg);
         color: var(--console-ink);
         border: 1px solid var(--console-border);
@@ -372,33 +373,40 @@
 
       .console-panels {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
       }
 
       .console-panel {
         grid-area: 1 / 1;
+        min-width: 0;
       }
 
       .console-panel-inner {
         padding: 20px 18px 18px;
+        min-width: 0;
       }
 
       .console-cmd {
         margin: 0;
         padding: 14px 16px;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 10px;
+        align-items: start;
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid var(--console-border);
         border-radius: 10px;
-        overflow-x: auto;
         font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 0.82rem;
         line-height: 1.6;
         color: var(--console-ink);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
       }
 
       .console-prompt {
         color: var(--console-accent);
         user-select: none;
-        margin-right: 8px;
       }
 
       .console-notes {
@@ -406,25 +414,27 @@
         margin: 16px 0 0;
         padding: 0;
         display: grid;
-        gap: 8px;
-        font-size: 0.84rem;
+        gap: 9px;
+        font-size: 0.85rem;
+        line-height: 1.55;
         color: var(--console-muted);
       }
 
       .console-notes li {
-        display: flex;
-        align-items: baseline;
-        gap: 9px;
+        position: relative;
+        padding-left: 16px;
+        min-width: 0;
       }
 
       .console-notes li::before {
         content: "";
+        position: absolute;
+        left: 0;
+        top: 0.62em;
         width: 6px;
         height: 6px;
         border-radius: 50%;
         background: var(--console-accent);
-        flex: none;
-        transform: translateY(-1px);
       }
 
       .console-notes code {
