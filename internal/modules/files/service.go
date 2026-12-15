@@ -124,6 +124,10 @@ func (s *Service) ListByPrefixIncludingTrashed(driveID, prefix string) ([]FileEn
 	return s.repo.ListAllFilesByPrefixIncludingTrashed(driveID, prefix)
 }
 
+func (s *Service) ListEntriesByPrefix(driveID, prefix string) ([]FileEntry, error) {
+	return s.repo.ListAllEntriesByPrefix(driveID, prefix)
+}
+
 func (s *Service) SyncFromRemote(ctx context.Context, driveID string) (int, error) {
 	d, err := s.driveSvc.GetByID(driveID)
 	if err != nil {
@@ -677,7 +681,7 @@ func (s *Service) Rename(ctx context.Context, driveID, fileID, newPath string) (
 		return FileEntry{}, ErrAlreadyExists
 	}
 	parent, name := splitParentName(cleanNew)
-	siblings, err := s.repo.SiblingNames(driveID, parent)
+	siblings, err := s.repo.SiblingNamesExcluding(driveID, parent, entry.ID)
 	if err != nil {
 		return FileEntry{}, err
 	}
@@ -704,6 +708,7 @@ func (s *Service) Rename(ctx context.Context, driveID, fileID, newPath string) (
 		Schema:    1,
 		Event:     "rename",
 		FileID:    entry.ID,
+		OldPath:   oldFullPath,
 		FullPath:  entry.FullPath,
 		Encrypted: d.Encrypted,
 		Timestamp: now,
@@ -717,6 +722,7 @@ func (s *Service) Rename(ctx context.Context, driveID, fileID, newPath string) (
 				if child.Trashed {
 					continue
 				}
+				childOldPath := child.FullPath
 				relSuffix := strings.TrimPrefix(child.FullPath, oldPrefix)
 				newChildPath := cleanNew + "/" + relSuffix
 				childParent, childName := splitParentName(newChildPath)
@@ -729,6 +735,7 @@ func (s *Service) Rename(ctx context.Context, driveID, fileID, newPath string) (
 						Schema:    1,
 						Event:     "rename",
 						FileID:    child.ID,
+						OldPath:   childOldPath,
 						FullPath:  child.FullPath,
 						Encrypted: d.Encrypted,
 						Timestamp: now,
@@ -1081,9 +1088,18 @@ func (s *Service) RebuildFromRemote(ctx context.Context, d drive.Drive) (int, er
 			}
 			rebuilt++
 		case "rename":
-			if existing, err := s.repo.GetByID(d.ID, resolveID(manifest.FileID)); err == nil {
+			existing, err := s.repo.GetByID(d.ID, resolveID(manifest.FileID))
+			if err != nil && manifest.OldPath != "" {
+				if oldClean, pErr := platform.ValidateRelativePath(manifest.OldPath); pErr == nil {
+					existing, err = s.repo.GetByPath(d.ID, oldClean, false)
+					if err == nil {
+						fileIDAlias[manifest.FileID] = existing.ID
+					}
+				}
+			}
+			if err == nil {
 				if clean, err := platform.ValidateRelativePath(manifest.FullPath); err == nil {
-					if _, conflict := s.repo.GetByPath(d.ID, clean, false); conflict != nil {
+					if conflictEntry, conflict := s.repo.GetByPath(d.ID, clean, false); conflict != nil || conflictEntry.ID == existing.ID {
 						oldFullPath := existing.FullPath
 						p, n := splitParentName(clean)
 						if p != "" {

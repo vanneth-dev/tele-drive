@@ -33,6 +33,12 @@ func (r *Repository) UpsertFile(f FileEntry) error {
 	trashed := 0
 	if f.Trashed {
 		trashed = 1
+		// Replace any older trashed entry with the same path so re-trashing a recreated
+		// file or folder never violates UNIQUE(drive_id, full_path, trashed).
+		_, _ = r.db.Exec(
+			`DELETE FROM files WHERE drive_id = ? AND full_path = ? AND trashed = 1 AND id != ?`,
+			f.DriveID, f.FullPath, f.ID,
+		)
 	}
 	_, err := r.db.Exec(
 		`INSERT INTO files (id, drive_id, parent_path, name, full_path, is_folder, size, hash, mime_type, current_version_id, trashed, trashed_at, created_at, updated_at)
@@ -159,8 +165,13 @@ func (r *Repository) Search(driveID, query string) ([]FileEntry, error) {
 }
 
 func (r *Repository) SiblingNames(driveID, parentPath string) ([]string, error) {
+	return r.SiblingNamesExcluding(driveID, parentPath, "")
+}
+
+func (r *Repository) SiblingNamesExcluding(driveID, parentPath, excludeID string) ([]string, error) {
 	rows, err := r.db.Query(
-		`SELECT name FROM files WHERE drive_id = ? AND parent_path = ? AND trashed = 0`, driveID, parentPath,
+		`SELECT name FROM files WHERE drive_id = ? AND parent_path = ? AND trashed = 0 AND id != ?`,
+		driveID, parentPath, excludeID,
 	)
 	if err != nil {
 		return nil, err

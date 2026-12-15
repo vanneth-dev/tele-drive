@@ -48,6 +48,7 @@ type RemoteManifest struct {
 	FileID     string     `json:"fileId"`
 	VersionID  string     `json:"versionId,omitempty"`
 	VersionNum int        `json:"versionNum,omitempty"`
+	OldPath    string     `json:"oldPath,omitempty"`
 	FullPath   string     `json:"fullPath"`
 	MimeType   string     `json:"mimeType,omitempty"`
 	Size       int64      `json:"size"`

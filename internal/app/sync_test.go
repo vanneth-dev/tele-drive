@@ -432,3 +432,180 @@ func TestLocalAndCloudFolderRenameMove(t *testing.T) {
 		t.Fatalf("expected old linux drafts dir to be removed, stat err=%v", err)
 	}
 }
+
+func TestCaseOnlyRenameAndRepeatedTrashSamePath(t *testing.T) {
+	ctx := context.Background()
+	sharedCloud := telegram.NewFakeClient()
+
+	a, err := app.New(app.Options{
+		DataDir:  t.TempDir(),
+		Port:     8771,
+		Keyring:  newMemKeyring(),
+		Telegram: sharedCloud,
+	})
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	defer a.Close(ctx)
+
+	if err := sharedCloud.Start(ctx, 12345, "0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sharedCloud.LoginPhone(ctx, "+15551234567"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sharedCloud.LoginCode(ctx, "12345"); err != nil {
+		t.Fatal(err)
+	}
+	_, drv, err := a.AuthSvc.CreateChannel(ctx, "Case & Trash Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Case-only rename ("god nha" -> "God Nha") must succeed without self-collision.
+	f1, err := a.FilesSvc.CreateFolder(ctx, drv.ID, "backups/god nha")
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	renamed, err := a.FilesSvc.Rename(ctx, drv.ID, f1.ID, "backups/God Nha")
+	if err != nil {
+		t.Fatalf("case-only Rename failed: %v", err)
+	}
+	if renamed.FullPath != "backups/God Nha" {
+		t.Fatalf("expected backups/God Nha, got %s", renamed.FullPath)
+	}
+
+	// 2. Trash "God Nha", recreate "God Nha", and trash it again -> must NOT hit UNIQUE constraint!
+	if _, err := a.FilesSvc.Trash(ctx, drv.ID, renamed.ID); err != nil {
+		t.Fatalf("first Trash failed: %v", err)
+	}
+	f2, err := a.FilesSvc.CreateFolder(ctx, drv.ID, "backups/God Nha")
+	if err != nil {
+		t.Fatalf("recreate folder failed: %v", err)
+	}
+	if _, err := a.FilesSvc.Trash(ctx, drv.ID, f2.ID); err != nil {
+		t.Fatalf("second Trash at same path failed: %v", err)
+	}
+}
+
+func TestGlobalSyncEmptyFoldersAndZeroDownloadCloudRename(t *testing.T) {
+	ctx := context.Background()
+	sharedCloud := telegram.NewFakeClient()
+
+	macApp, err := app.New(app.Options{
+		DataDir:  t.TempDir(),
+		Port:     8772,
+		Keyring:  newMemKeyring(),
+		Telegram: sharedCloud,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer macApp.Close(ctx)
+
+	if err := sharedCloud.Start(ctx, 12345, "0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sharedCloud.LoginPhone(ctx, "+15551234567"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sharedCloud.LoginCode(ctx, "12345"); err != nil {
+		t.Fatal(err)
+	}
+	ch, macDrive, err := macApp.AuthSvc.CreateChannel(ctx, "Global Sync Cloud")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	linuxApp, err := app.New(app.Options{
+		DataDir:  t.TempDir(),
+		Port:     8773,
+		Keyring:  newMemKeyring(),
+		Telegram: sharedCloud,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer linuxApp.Close(ctx)
+
+	_, linuxDrive, err := linuxApp.AuthSvc.SelectChannel(ctx, ch.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	macDir := t.TempDir()
+	linuxDir := t.TempDir()
+
+	macFolder, err := macApp.BackupSvc.ApproveFolderWithOptions(macDrive.ID, macDir, "backups/TeleDrive", backup.SyncModeBidirectional)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linuxFolder, err := linuxApp.BackupSvc.ApproveFolderWithOptions(linuxDrive.ID, linuxDir, "backups/TeleDrive", backup.SyncModeBidirectional)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Empty folder created on Mac syncs to Cloud and Linux!
+	if err := os.MkdirAll(filepath.Join(macDir, "EmptyProject", "Sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := macApp.BackupSvc.SyncFolder(ctx, macFolder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := linuxApp.BackupSvc.SyncFolder(ctx, linuxFolder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(linuxDir, "EmptyProject", "Sub")); err != nil || !info.IsDir() {
+		t.Fatalf("expected empty folder EmptyProject/Sub on linux, err=%v", err)
+	}
+
+	// 2. Delete empty folder on Linux -> trashed in Cloud -> removed on Mac!
+	if err := os.RemoveAll(filepath.Join(linuxDir, "EmptyProject")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := linuxApp.BackupSvc.SyncFolder(ctx, linuxFolder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := macApp.BackupSvc.SyncFolder(ctx, macFolder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(macDir, "EmptyProject")); !os.IsNotExist(err) {
+		t.Fatalf("expected EmptyProject to be deleted on mac, stat err=%v", err)
+	}
+
+	// 3. Cloud -> Local rename/move does os.Rename locally with ZERO re-download!
+	payload := []byte("large-video-placeholder-bytes-for-zero-download-rename")
+	if err := os.MkdirAll(filepath.Join(macDir, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(macDir, "docs", "report.txt"), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := macApp.BackupSvc.SyncFolder(ctx, macFolder.ID); err != nil || res.Uploaded != 1 {
+		t.Fatalf("mac upload: res=%+v err=%v", res, err)
+	}
+	if res, err := linuxApp.BackupSvc.SyncFolder(ctx, linuxFolder.ID); err != nil || res.Downloaded != 1 {
+		t.Fatalf("linux initial download: res=%+v err=%v", res, err)
+	}
+
+	// Rename docs/report.txt -> archive/Report.txt in Cloud
+	fileEntry, err := macApp.FilesSvc.GetByPath(macDrive.ID, "backups/TeleDrive/docs/report.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := macApp.FilesSvc.Rename(ctx, macDrive.ID, fileEntry.ID, "backups/TeleDrive/archive/Report.txt"); err != nil {
+		t.Fatal(err)
+	}
+
+	resLinux, err := linuxApp.BackupSvc.SyncFolder(ctx, linuxFolder.ID)
+	if err != nil || resLinux.Downloaded != 0 || resLinux.Uploaded != 0 || resLinux.Errors != 0 {
+		t.Fatalf("expected zero-download local rename on linux, got res=%+v err=%v", resLinux, err)
+	}
+	got, err := os.ReadFile(filepath.Join(linuxDir, "archive", "Report.txt"))
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("expected archive/Report.txt on linux, got=%q err=%v", string(got), err)
+	}
+	if _, err := os.Stat(filepath.Join(linuxDir, "docs", "report.txt")); !os.IsNotExist(err) {
+		t.Fatalf("expected old docs/report.txt to be moved away on linux")
+	}
+}

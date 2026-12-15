@@ -26,15 +26,18 @@ import (
 
 var ErrRestoreTargetExists = errors.New("destination file already exists; choose a new destination path to avoid overwriting")
 
+const dirSyncHash = "dir"
+
 type Service struct {
-	repo      *Repository
-	filesSvc  *files.Service
-	mu        sync.Mutex
-	syncMu    sync.Mutex
-	syncing   atomic.Int32
-	watcher   *fsnotify.Watcher
-	cancel    context.CancelFunc
-	triggerCh chan struct{}
+	repo          *Repository
+	filesSvc      *files.Service
+	mu            sync.Mutex
+	syncMu        sync.Mutex
+	syncing       atomic.Int32
+	pendingResync atomic.Bool
+	watcher       *fsnotify.Watcher
+	cancel        context.CancelFunc
+	triggerCh     chan struct{}
 }
 
 func NewService(repo *Repository, filesSvc *files.Service) *Service {
@@ -249,11 +252,14 @@ func (s *Service) watchLoop(ctx context.Context, watcher *fsnotify.Watcher) {
 			if !ok {
 				return
 			}
-			if s.syncing.Load() > 0 {
+			base := filepath.Base(ev.Name)
+			if strings.HasPrefix(base, ".teledrive-sync-") || strings.HasPrefix(base, ".teledrive-restore-") || strings.HasPrefix(base, ".teledrive-rename-") {
 				continue
 			}
-			base := filepath.Base(ev.Name)
-			if strings.HasPrefix(base, ".teledrive-sync-") || strings.HasPrefix(base, ".teledrive-restore-") {
+			if s.syncing.Load() > 0 {
+				if ev.Has(fsnotify.Write) || ev.Has(fsnotify.Create) || ev.Has(fsnotify.Rename) || ev.Has(fsnotify.Remove) {
+					s.pendingResync.Store(true)
+				}
 				continue
 			}
 			if ev.Has(fsnotify.Create) {
@@ -298,14 +304,20 @@ func (s *Service) scheduleLoop(ctx context.Context) {
 				if !f.Enabled {
 					continue
 				}
+				interval := time.Duration(f.ScheduleIntervalSec) * time.Second
+				if normalizeSyncMode(f.SyncMode) == SyncModeBidirectional && interval > 20*time.Second {
+					interval = 20 * time.Second
+				}
 				if f.LastSyncAt != "" {
 					if last, err := time.Parse(time.RFC3339Nano, f.LastSyncAt); err == nil {
-						if now.Sub(last) < time.Duration(f.ScheduleIntervalSec)*time.Second {
+						if now.Sub(last) < interval {
 							continue
 						}
 					}
 				}
-				_, _ = s.SyncFolder(ctx, f.ID)
+				if _, err := s.SyncFolder(ctx, f.ID); err != nil {
+					fmt.Fprintf(os.Stderr, "[sync] folder %s error: %v\n", f.LocalPath, err)
+				}
 			}
 		}
 	}
@@ -322,9 +334,11 @@ func (s *Service) ReconcileAll(ctx context.Context) ([]SyncResult, error) {
 			continue
 		}
 		res, err := s.SyncFolder(ctx, f.ID)
-		if err == nil {
-			results = append(results, res)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[sync] folder %s error: %v\n", f.LocalPath, err)
+			continue
 		}
+		results = append(results, res)
 	}
 	return results, nil
 }
@@ -338,10 +352,14 @@ type localFileInfo struct {
 
 func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, error) {
 	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-
 	s.syncing.Add(1)
-	defer s.syncing.Add(-1)
+	defer func() {
+		s.syncing.Add(-1)
+		s.syncMu.Unlock()
+		if s.pendingResync.Swap(false) {
+			s.TriggerSync()
+		}
+	}()
 
 	folder, err := s.repo.GetByID(folderID)
 	if err != nil {
@@ -351,7 +369,7 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 	rootPrefix := normalizeRemotePrefix(folder.RemotePrefix, folder.LocalPath)
 	mode := normalizeSyncMode(folder.SyncMode)
 
-	// In bidirectional mode, first pull the latest cloud state so changes from other PCs are visible.
+	// In bidirectional mode, always pull fresh cloud state first; never sync against stale state.
 	if mode == SyncModeBidirectional {
 		if _, err := s.filesSvc.SyncFromRemote(ctx, folder.DriveID); err != nil {
 			return res, fmt.Errorf("sync from cloud failed: %w", err)
@@ -359,6 +377,7 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 	}
 
 	localFiles := make(map[string]localFileInfo)
+	localDirs := make(map[string]string)
 	err = filepath.WalkDir(folder.LocalPath, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			res.Errors++
@@ -370,7 +389,7 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 		if p == folder.LocalPath {
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".teledrive-sync-") || strings.HasPrefix(d.Name(), ".teledrive-restore-") {
+		if strings.HasPrefix(d.Name(), ".teledrive-sync-") || strings.HasPrefix(d.Name(), ".teledrive-restore-") || strings.HasPrefix(d.Name(), ".teledrive-rename-") {
 			return nil
 		}
 		isLink, err := platform.IsSymlinkOrJunction(p)
@@ -392,10 +411,6 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 			}
 			return nil
 		}
-		if d.IsDir() {
-			return nil
-		}
-
 		if _, err := platform.SafeJoin(folder.LocalPath, relSlash); err != nil {
 			res.Errors++
 			return nil
@@ -403,6 +418,11 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 		remotePath := path.Join(rootPrefix, relSlash)
 		if _, err := platform.ValidateRelativePath(remotePath); err != nil {
 			res.Errors++
+			return nil
+		}
+
+		if d.IsDir() {
+			localDirs[relSlash] = p
 			return nil
 		}
 
@@ -451,78 +471,106 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 		return res, nil
 	}
 
-	// Bidirectional sync mode (PC(1) <=> Cloud <=> PC(2))
-	allRemote, err := s.filesSvc.ListByPrefix(folder.DriveID, rootPrefix+"/")
+	// Bidirectional 3-way sync engine (PC(1) <=> Cloud <=> PC(2))
+	allRemoteEntries, err := s.filesSvc.ListEntriesByPrefix(folder.DriveID, rootPrefix+"/")
 	if err != nil {
 		return res, err
 	}
-	remoteActive := make(map[string]files.FileEntry)
+	remoteFiles := make(map[string]files.FileEntry)
+	remoteDirs := make(map[string]files.FileEntry)
 	prefixSlash := rootPrefix + "/"
-	for _, rf := range allRemote {
-		if !strings.HasPrefix(rf.FullPath, prefixSlash) {
+	for _, rf := range allRemoteEntries {
+		if rf.Trashed || !strings.HasPrefix(rf.FullPath, prefixSlash) {
 			continue
 		}
 		relSlash := strings.TrimPrefix(rf.FullPath, prefixSlash)
 		if relSlash == "" || isExcluded(relSlash, path.Base(relSlash), folder.Exclusions) {
 			continue
 		}
-		remoteActive[relSlash] = rf
+		if rf.IsFolder {
+			remoteDirs[relSlash] = rf
+		} else {
+			remoteFiles[relSlash] = rf
+		}
 	}
 
 	baseline, err := s.repo.ListSyncState(folder.ID)
 	if err != nil {
 		return res, err
 	}
-
-	pathSet := make(map[string]struct{}, len(localFiles)+len(remoteActive)+len(baseline))
-	for k := range localFiles {
-		pathSet[k] = struct{}{}
-	}
-	for k := range remoteActive {
-		pathSet[k] = struct{}{}
-	}
-	for k := range baseline {
-		pathSet[k] = struct{}{}
-	}
-	allPaths := make([]string, 0, len(pathSet))
-	for k := range pathSet {
-		allPaths = append(allPaths, k)
-	}
-	sort.Strings(allPaths)
-
-	// Detect local renames/moves by matching content hash before uploading/trashing.
-	// This avoids re-uploading identical bytes, preserves version history, and cleans up old empty folders.
-	handledPaths := make(map[string]bool)
-	removedByHash := make(map[string][]string)
-	for _, relSlash := range allPaths {
-		_, hasLocal := localFiles[relSlash]
-		rf, hasRemote := remoteActive[relSlash]
-		base, hasBase := baseline[relSlash]
-		if !hasLocal && hasRemote && hasBase && base.LastHash == rf.Hash {
-			removedByHash[rf.Hash] = append(removedByHash[rf.Hash], relSlash)
+	baseFiles := make(map[string]SyncStateEntry)
+	baseDirs := make(map[string]SyncStateEntry)
+	for k, v := range baseline {
+		if v.LastHash == dirSyncHash {
+			baseDirs[k] = v
+		} else {
+			baseFiles[k] = v
 		}
 	}
+
+	filePathSet := make(map[string]struct{}, len(localFiles)+len(remoteFiles)+len(baseFiles))
+	for k := range localFiles {
+		filePathSet[k] = struct{}{}
+	}
+	for k := range remoteFiles {
+		filePathSet[k] = struct{}{}
+	}
+	for k := range baseFiles {
+		filePathSet[k] = struct{}{}
+	}
+	allFilePaths := make([]string, 0, len(filePathSet))
+	for k := range filePathSet {
+		allFilePaths = append(allFilePaths, k)
+	}
+	sort.Strings(allFilePaths)
+
+	handledFiles := make(map[string]bool)
 	var prunedCloudDirs []string
-	for _, relSlash := range allPaths {
+
+	recordAncestorDirs := func(relSlash string) {
+		cur := path.Dir(relSlash)
+		for cur != "." && cur != "/" && cur != "" {
+			_ = s.repo.UpsertSyncState(SyncStateEntry{
+				FolderID: folder.ID,
+				RelPath:  cur,
+				LastHash: dirSyncHash,
+			})
+			baseDirs[cur] = SyncStateEntry{FolderID: folder.ID, RelPath: cur, LastHash: dirSyncHash}
+			cur = path.Dir(cur)
+		}
+	}
+
+	// Phase 1A: Local -> Cloud rename/move detection by content hash (zero re-upload).
+	localRemovedByHash := make(map[string][]string)
+	for _, relSlash := range allFilePaths {
+		_, hasLocal := localFiles[relSlash]
+		rf, hasRemote := remoteFiles[relSlash]
+		base, hasBase := baseFiles[relSlash]
+		if !hasLocal && hasRemote && hasBase && base.LastHash == rf.Hash {
+			localRemovedByHash[rf.Hash] = append(localRemovedByHash[rf.Hash], relSlash)
+		}
+	}
+	for _, relSlash := range allFilePaths {
 		if ctx.Err() != nil {
 			return res, ctx.Err()
 		}
 		lf, hasLocal := localFiles[relSlash]
-		_, hasRemote := remoteActive[relSlash]
-		_, hasBase := baseline[relSlash]
+		_, hasRemote := remoteFiles[relSlash]
+		_, hasBase := baseFiles[relSlash]
 		if !hasLocal || hasRemote || hasBase {
 			continue
 		}
-		cands := removedByHash[lf.hash]
+		cands := localRemovedByHash[lf.hash]
 		if len(cands) == 0 {
 			continue
 		}
 		oldRel := cands[0]
-		removedByHash[lf.hash] = cands[1:]
+		localRemovedByHash[lf.hash] = cands[1:]
 
-		oldRF := remoteActive[oldRel]
+		oldRF := remoteFiles[oldRel]
 		newRemotePath := path.Join(rootPrefix, relSlash)
-		if _, err := s.filesSvc.Rename(ctx, folder.DriveID, oldRF.ID, newRemotePath); err != nil {
+		renamed, err := s.filesSvc.Rename(ctx, folder.DriveID, oldRF.ID, newRemotePath)
+		if err != nil {
 			continue
 		}
 		_ = s.repo.DeleteSyncState(folder.ID, oldRel)
@@ -532,24 +580,265 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 			LastHash:      lf.hash,
 			LastVersionID: oldRF.CurrentVersionID,
 		})
-		handledPaths[oldRel] = true
-		handledPaths[relSlash] = true
+		recordAncestorDirs(relSlash)
+		delete(remoteFiles, oldRel)
+		remoteFiles[relSlash] = renamed
+		handledFiles[oldRel] = true
+		handledFiles[relSlash] = true
 		if oldDir := path.Dir(path.Join(rootPrefix, oldRel)); oldDir != "." && oldDir != rootPrefix {
 			prunedCloudDirs = append(prunedCloudDirs, oldDir)
 		}
 		res.Skipped++
 	}
 
-	for _, relSlash := range allPaths {
-		if ctx.Err() != nil {
-			return res, ctx.Err()
-		}
-		if handledPaths[relSlash] {
+	// Phase 1B: Cloud -> Local rename/move detection by content hash (zero re-download).
+	remoteRemovedByHash := make(map[string][]string)
+	for _, relSlash := range allFilePaths {
+		if handledFiles[relSlash] {
 			continue
 		}
 		lf, hasLocal := localFiles[relSlash]
-		rf, hasRemote := remoteActive[relSlash]
-		base, hasBase := baseline[relSlash]
+		_, hasRemote := remoteFiles[relSlash]
+		base, hasBase := baseFiles[relSlash]
+		if hasLocal && !hasRemote && hasBase && base.LastHash == lf.hash {
+			remoteRemovedByHash[lf.hash] = append(remoteRemovedByHash[lf.hash], relSlash)
+		}
+	}
+	for _, relSlash := range allFilePaths {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		if handledFiles[relSlash] {
+			continue
+		}
+		_, hasLocal := localFiles[relSlash]
+		rf, hasRemote := remoteFiles[relSlash]
+		_, hasBase := baseFiles[relSlash]
+		if hasLocal || !hasRemote || hasBase {
+			continue
+		}
+		cands := remoteRemovedByHash[rf.Hash]
+		if len(cands) == 0 {
+			continue
+		}
+		oldRel := cands[0]
+		remoteRemovedByHash[rf.Hash] = cands[1:]
+
+		oldLF := localFiles[oldRel]
+		destAbs, err := platform.SafeJoin(folder.LocalPath, relSlash)
+		if err != nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(destAbs), 0o700); err != nil {
+			continue
+		}
+		s.watchDirectory(filepath.Dir(destAbs))
+		if err := safeLocalRename(oldLF.absPath, destAbs); err != nil {
+			continue
+		}
+		pruneEmptyParentDirs(filepath.Dir(oldLF.absPath), folder.LocalPath)
+		_ = s.repo.DeleteSyncState(folder.ID, oldRel)
+		_ = s.repo.UpsertSyncState(SyncStateEntry{
+			FolderID:      folder.ID,
+			RelPath:       relSlash,
+			LastHash:      rf.Hash,
+			LastVersionID: rf.CurrentVersionID,
+		})
+		recordAncestorDirs(relSlash)
+		delete(localFiles, oldRel)
+		localFiles[relSlash] = localFileInfo{
+			absPath: destAbs,
+			hash:    rf.Hash,
+			size:    rf.Size,
+			modTime: oldLF.modTime,
+		}
+		handledFiles[oldRel] = true
+		handledFiles[relSlash] = true
+		res.Skipped++
+	}
+
+	// Phase 2: Remote file deletions -> Local (runs BEFORE downloads so case-only renames on macOS/Windows stay safe).
+	for _, relSlash := range allFilePaths {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		if handledFiles[relSlash] {
+			continue
+		}
+		lf, hasLocal := localFiles[relSlash]
+		_, hasRemote := remoteFiles[relSlash]
+		base, hasBase := baseFiles[relSlash]
+		if hasLocal && !hasRemote && hasBase && base.LastHash == lf.hash {
+			if err := os.Remove(lf.absPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				res.Errors++
+				handledFiles[relSlash] = true
+				continue
+			}
+			pruneEmptyParentDirs(filepath.Dir(lf.absPath), folder.LocalPath)
+			_ = s.repo.DeleteSyncState(folder.ID, relSlash)
+			delete(localFiles, relSlash)
+			res.Deleted++
+			handledFiles[relSlash] = true
+		}
+	}
+
+	// Phase 3: Local file deletions -> Cloud Trash.
+	for _, relSlash := range allFilePaths {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		if handledFiles[relSlash] {
+			continue
+		}
+		_, hasLocal := localFiles[relSlash]
+		rf, hasRemote := remoteFiles[relSlash]
+		base, hasBase := baseFiles[relSlash]
+		if !hasLocal && hasRemote && hasBase && base.LastHash == rf.Hash {
+			remotePath := path.Join(rootPrefix, relSlash)
+			if _, err := s.filesSvc.Trash(ctx, folder.DriveID, rf.ID); err != nil {
+				res.Errors++
+				handledFiles[relSlash] = true
+				continue
+			}
+			if oldDir := path.Dir(remotePath); oldDir != "." && oldDir != rootPrefix {
+				prunedCloudDirs = append(prunedCloudDirs, oldDir)
+			}
+			_ = s.repo.DeleteSyncState(folder.ID, relSlash)
+			delete(remoteFiles, relSlash)
+			res.Deleted++
+			handledFiles[relSlash] = true
+		}
+	}
+
+	// Phase 4: Reconcile directories (deletions deepest-first, creations shallowest-first) so empty folders sync too.
+	dirPathSet := make(map[string]struct{}, len(localDirs)+len(remoteDirs)+len(baseDirs))
+	for k := range localDirs {
+		dirPathSet[k] = struct{}{}
+	}
+	for k := range remoteDirs {
+		dirPathSet[k] = struct{}{}
+	}
+	for k := range baseDirs {
+		dirPathSet[k] = struct{}{}
+	}
+	allDirPaths := make([]string, 0, len(dirPathSet))
+	for k := range dirPathSet {
+		allDirPaths = append(allDirPaths, k)
+	}
+	// Deepest-first for safe empty-directory removal
+	sort.Slice(allDirPaths, func(i, j int) bool {
+		di := strings.Count(allDirPaths[i], "/")
+		dj := strings.Count(allDirPaths[j], "/")
+		if di != dj {
+			return di > dj
+		}
+		return allDirPaths[i] > allDirPaths[j]
+	})
+	hasActiveRemoteChild := func(dirRel string) bool {
+		pfx := dirRel + "/"
+		for f := range remoteFiles {
+			if strings.HasPrefix(f, pfx) {
+				return true
+			}
+		}
+		for d := range remoteDirs {
+			if strings.HasPrefix(d, pfx) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, relDir := range allDirPaths {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		absDir, hasLocalDir := localDirs[relDir]
+		rd, hasRemoteDir := remoteDirs[relDir]
+		_, hasBaseDir := baseDirs[relDir]
+
+		if hasLocalDir && !hasRemoteDir && hasBaseDir {
+			// Deleted remotely -> remove local directory if empty
+			if entries, err := os.ReadDir(absDir); err == nil && len(entries) == 0 {
+				if err := os.Remove(absDir); err == nil || errors.Is(err, os.ErrNotExist) {
+					_ = s.repo.DeleteSyncState(folder.ID, relDir)
+					delete(localDirs, relDir)
+				}
+			} else if errors.Is(err, os.ErrNotExist) {
+				_ = s.repo.DeleteSyncState(folder.ID, relDir)
+				delete(localDirs, relDir)
+			}
+		} else if !hasLocalDir && hasRemoteDir && hasBaseDir {
+			// Deleted locally -> trash remote directory if it has no active children
+			if !hasActiveRemoteChild(relDir) {
+				if _, err := s.filesSvc.Trash(ctx, folder.DriveID, rd.ID); err == nil {
+					_ = s.repo.DeleteSyncState(folder.ID, relDir)
+					delete(remoteDirs, relDir)
+				}
+			}
+		} else if !hasLocalDir && !hasRemoteDir && hasBaseDir {
+			_ = s.repo.DeleteSyncState(folder.ID, relDir)
+		}
+	}
+
+	// Shallowest-first for directory creation
+	sort.Slice(allDirPaths, func(i, j int) bool {
+		di := strings.Count(allDirPaths[i], "/")
+		dj := strings.Count(allDirPaths[j], "/")
+		if di != dj {
+			return di < dj
+		}
+		return allDirPaths[i] < allDirPaths[j]
+	})
+	for _, relDir := range allDirPaths {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		_, hasLocalDir := localDirs[relDir]
+		_, hasRemoteDir := remoteDirs[relDir]
+		_, hasBaseDir := baseDirs[relDir]
+
+		switch {
+		case hasLocalDir && hasRemoteDir:
+			_ = s.repo.UpsertSyncState(SyncStateEntry{
+				FolderID: folder.ID,
+				RelPath:  relDir,
+				LastHash: dirSyncHash,
+			})
+		case hasLocalDir && !hasRemoteDir && !hasBaseDir:
+			if created, err := s.filesSvc.CreateFolder(ctx, folder.DriveID, path.Join(rootPrefix, relDir)); err == nil {
+				remoteDirs[relDir] = created
+				_ = s.repo.UpsertSyncState(SyncStateEntry{
+					FolderID: folder.ID,
+					RelPath:  relDir,
+					LastHash: dirSyncHash,
+				})
+			}
+		case !hasLocalDir && hasRemoteDir && !hasBaseDir:
+			if destAbs, err := platform.SafeJoin(folder.LocalPath, relDir); err == nil {
+				if err := os.MkdirAll(destAbs, 0o700); err == nil {
+					s.watchDirectory(destAbs)
+					localDirs[relDir] = destAbs
+					_ = s.repo.UpsertSyncState(SyncStateEntry{
+						FolderID: folder.ID,
+						RelPath:  relDir,
+						LastHash: dirSyncHash,
+					})
+				}
+			}
+		}
+	}
+
+	// Phase 5: Reconcile remaining file uploads, downloads, and conflicts.
+	for _, relSlash := range allFilePaths {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		if handledFiles[relSlash] {
+			continue
+		}
+		lf, hasLocal := localFiles[relSlash]
+		rf, hasRemote := remoteFiles[relSlash]
+		base, hasBase := baseFiles[relSlash]
 		remotePath := path.Join(rootPrefix, relSlash)
 
 		switch {
@@ -561,6 +850,7 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 					LastHash:      lf.hash,
 					LastVersionID: rf.CurrentVersionID,
 				})
+				recordAncestorDirs(relSlash)
 				res.Skipped++
 				continue
 			}
@@ -569,7 +859,6 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 			remoteChanged := !hasBase || rf.Hash != base.LastHash
 
 			if localChanged && !remoteChanged {
-				// Only local PC modified the file -> upload to Cloud
 				ver, err := s.uploadLocalFile(ctx, folder.DriveID, remotePath, lf)
 				if err != nil {
 					res.Errors++
@@ -581,9 +870,9 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 					LastHash:      lf.hash,
 					LastVersionID: ver.ID,
 				})
+				recordAncestorDirs(relSlash)
 				res.Uploaded++
 			} else if !localChanged && remoteChanged {
-				// Only Cloud (another PC) modified the file -> download to local PC
 				if err := s.downloadRemoteFile(ctx, folder, relSlash, rf); err != nil {
 					res.Errors++
 					continue
@@ -594,9 +883,9 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 					LastHash:      rf.Hash,
 					LastVersionID: rf.CurrentVersionID,
 				})
+				recordAncestorDirs(relSlash)
 				res.Downloaded++
 			} else if !hasBase && !lf.modTime.Before(rf.UpdatedAt) {
-				// First sync with both present and local is newer -> upload local as new version (keeps remote in version history)
 				ver, err := s.uploadLocalFile(ctx, folder.DriveID, remotePath, lf)
 				if err != nil {
 					res.Errors++
@@ -608,10 +897,9 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 					LastHash:      lf.hash,
 					LastVersionID: ver.ID,
 				})
+				recordAncestorDirs(relSlash)
 				res.Uploaded++
 			} else {
-				// True conflict: both PCs edited the file concurrently.
-				// Preserve local edits as a conflict copy and pull remote version to relSlash.
 				if err := saveConflictCopy(lf.absPath); err != nil {
 					res.Errors++
 					continue
@@ -626,70 +914,48 @@ func (s *Service) SyncFolder(ctx context.Context, folderID string) (SyncResult, 
 					LastHash:      rf.Hash,
 					LastVersionID: rf.CurrentVersionID,
 				})
+				recordAncestorDirs(relSlash)
 				res.Conflicts++
 				res.Downloaded++
 			}
 
 		case hasLocal && !hasRemote:
-			if hasBase && base.LastHash == lf.hash {
-				// File was previously synced and is now gone from Cloud (trashed, permanently deleted,
-				// or moved/renamed in Cloud or on another device) with no unsynced local edits -> remove locally.
-				if err := os.Remove(lf.absPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-					res.Errors++
-					continue
-				}
-				pruneEmptyParentDirs(filepath.Dir(lf.absPath), folder.LocalPath)
-				_ = s.repo.DeleteSyncState(folder.ID, relSlash)
-				res.Deleted++
-			} else {
-				// New local file (or locally modified after remote delete) -> upload to Cloud
-				ver, err := s.uploadLocalFile(ctx, folder.DriveID, remotePath, lf)
-				if err != nil {
-					res.Errors++
-					continue
-				}
-				_ = s.repo.UpsertSyncState(SyncStateEntry{
-					FolderID:      folder.ID,
-					RelPath:       relSlash,
-					LastHash:      lf.hash,
-					LastVersionID: ver.ID,
-				})
-				res.Uploaded++
+			// New local file (or locally modified after remote delete) -> upload to Cloud
+			ver, err := s.uploadLocalFile(ctx, folder.DriveID, remotePath, lf)
+			if err != nil {
+				res.Errors++
+				continue
 			}
+			_ = s.repo.UpsertSyncState(SyncStateEntry{
+				FolderID:      folder.ID,
+				RelPath:       relSlash,
+				LastHash:      lf.hash,
+				LastVersionID: ver.ID,
+			})
+			recordAncestorDirs(relSlash)
+			res.Uploaded++
 
 		case !hasLocal && hasRemote:
-			if hasBase && base.LastHash == rf.Hash {
-				// Deleted locally on this PC since last sync, and untouched on Cloud -> trash in Cloud (preserves version history)
-				if _, err := s.filesSvc.Trash(ctx, folder.DriveID, rf.ID); err != nil {
-					res.Errors++
-					continue
-				}
-				if oldDir := path.Dir(remotePath); oldDir != "." && oldDir != rootPrefix {
-					prunedCloudDirs = append(prunedCloudDirs, oldDir)
-				}
-				_ = s.repo.DeleteSyncState(folder.ID, relSlash)
-				res.Deleted++
-			} else {
-				// New file from another PC (or updated remotely after local delete) -> download to local PC
-				if err := s.downloadRemoteFile(ctx, folder, relSlash, rf); err != nil {
-					res.Errors++
-					continue
-				}
-				_ = s.repo.UpsertSyncState(SyncStateEntry{
-					FolderID:      folder.ID,
-					RelPath:       relSlash,
-					LastHash:      rf.Hash,
-					LastVersionID: rf.CurrentVersionID,
-				})
-				res.Downloaded++
+			// New file from another PC (or updated remotely after local delete) -> download to local PC
+			if err := s.downloadRemoteFile(ctx, folder, relSlash, rf); err != nil {
+				res.Errors++
+				continue
 			}
+			_ = s.repo.UpsertSyncState(SyncStateEntry{
+				FolderID:      folder.ID,
+				RelPath:       relSlash,
+				LastHash:      rf.Hash,
+				LastVersionID: rf.CurrentVersionID,
+			})
+			recordAncestorDirs(relSlash)
+			res.Downloaded++
 
 		default:
-			// Neither local nor remote exists anymore -> clean up stale baseline
 			_ = s.repo.DeleteSyncState(folder.ID, relSlash)
 		}
 	}
 
+	// Phase 6: Prune any cloud folders left empty after moves/deletes.
 	for _, dir := range prunedCloudDirs {
 		s.filesSvc.PruneEmptyFolders(ctx, folder.DriveID, dir, rootPrefix)
 	}
@@ -745,6 +1011,23 @@ func (s *Service) downloadRemoteFile(ctx context.Context, folder Folder, relSlas
 	}
 	cleanup = false
 	return nil
+}
+
+// safeLocalRename performs a 2-step rename via a temp name when only letter case differs,
+// ensuring macOS (APFS) and Windows (NTFS) update the exact filename casing reliably.
+func safeLocalRename(src, dst string) error {
+	if strings.EqualFold(src, dst) && src != dst {
+		tmp := filepath.Join(filepath.Dir(dst), fmt.Sprintf(".teledrive-rename-%s", uuid.NewString()))
+		if err := os.Rename(src, tmp); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, dst); err != nil {
+			_ = os.Rename(tmp, src)
+			return err
+		}
+		return nil
+	}
+	return os.Rename(src, dst)
 }
 
 func pruneEmptyParentDirs(dir, stopRoot string) {
